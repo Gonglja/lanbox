@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/url"
 	"runtime/debug"
@@ -77,6 +78,29 @@ func (l *logWriter) Flush() {
 		f.Flush()
 	}
 }
+
+// Unwrap 让 http.ResponseController（SetWriteDeadline 等）能穿透包装拿到底层。
+// 不实现它就等于把底层具备的能力全部屏蔽掉。
+func (l *logWriter) Unwrap() http.ResponseWriter { return l.ResponseWriter }
+
+// ReadFrom 把 io.Copy 的快路径转发到底层。
+// http.ServeContent 下发大附件时走的就是 io.Copy；包装层若不实现 ReadFrom，
+// copy 会退化到 32KB 一块的通用循环（丢掉 sendfile / copy_file_range）。
+func (l *logWriter) ReadFrom(src io.Reader) (int64, error) {
+	if rf, ok := l.ResponseWriter.(io.ReaderFrom); ok {
+		if l.status == 0 {
+			l.status = http.StatusOK
+		}
+		n, err := rf.ReadFrom(src)
+		l.size += n
+		return n, err
+	}
+	// 用 writeOnly 屏蔽本方法的 ReadFrom，否则 io.Copy 会递归回自己；计数由 Write 完成。
+	return io.Copy(writeOnly{l}, src)
+}
+
+// writeOnly 只暴露 Write，用于强制 io.Copy 走通用拷贝路径。
+type writeOnly struct{ io.Writer }
 
 func (s *Server) accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

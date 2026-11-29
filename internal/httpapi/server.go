@@ -54,6 +54,10 @@ type Server struct {
 	startedAt  time.Time
 	version    string
 
+	// handler 是 chain(mux) 的结果，在 New 里拼一次就够了；
+	// 放在请求路径上重建会每请求多分配 4 层闭包与一个 logWriter。
+	handler http.Handler
+
 	// discover 由 main 注入（内部用 internal/mdns）；结果缓存 discoverCacheTTL。
 	discover        DiscoverFunc
 	allowLoopback   bool
@@ -99,6 +103,7 @@ func New(opts Options) *Server {
 		version:         opts.Version,
 	}
 	s.routes()
+	s.handler = s.chain(s.mux)
 	return s
 }
 
@@ -158,7 +163,7 @@ func (s *Server) routes() {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.chain(s.mux).ServeHTTP(w, r)
+	s.handler.ServeHTTP(w, r)
 }
 
 // Close 关闭所有 SSE 连接，供优雅退出调用。
