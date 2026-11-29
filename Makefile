@@ -3,10 +3,12 @@
 #   make            等价于 make dist（全部平台的静态二进制 + 校验和）
 #   make build      只编本机架构
 #   make dist       交叉编译 linux/amd64、linux/arm64、linux/armv7、linux/386
-#                   同时产出 CLI（lanbox-cli）与 Windows 客户端（lanbox-agent）
+#                   同时产出 CLI（lanbox-cli）、Windows 客户端（lanbox-agent）与飞牛 fpk
 #   make windows    只编 Windows 的 exe（amd64/arm64，服务端 + CLI + 客户端）
 #   make agent      只编 Windows 客户端（lanbox-agent，含托盘与剪贴板监听）
 #   make client     把纯 web 客户端打成单文件 dist/lanbox-client.html
+#   make fpk        打飞牛 fnOS 应用包 dist/lanbox-fpk-{x86,arm}.fpk
+#   make fpk-icons  重新生成 deploy/fpk 里的包图标与桌面入口图标
 #   make android    打 Android APK（需 JAVA_HOME=JDK17-21 + SDK35 + NDK27）
 #   make android-keystore 生成侧载签名（只需一次）
 #   make test       跑全部测试
@@ -41,6 +43,8 @@ LDFLAGS  := -s -w -X main.version=$(VERSION)
 # 交叉编译目标：os/arch[/GOARM]。Windows 单独成组，产物带 .exe 后缀。
 TARGETS  := linux/amd64 linux/arm64 linux/arm/7 linux/386
 WINTARGETS := windows/amd64 windows/arm64
+# fpk 目标：fnOS 只区分 x86 / arm（都是 64 位）。用 "平台:GOARCH" 形式。
+FPK_TARGETS := x86:amd64 arm:arm64
 
 HOST_OS   := $(shell go env GOOS)
 HOST_ARCH := $(shell go env GOARCH)
@@ -53,7 +57,7 @@ endif
 
 PREFIX ?= /usr/local
 
-.PHONY: all build dist windows agent client android android-keystore android-env checksums test vet fmt check run install clean help
+.PHONY: all build dist windows agent client fpk fpk-icons android android-keystore android-env checksums test vet fmt check run install clean help
 
 all: dist
 
@@ -63,7 +67,7 @@ build:
 	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(CLI)$(EXE) $(CLI_CMD)
 	@echo "built ./$(APP)$(EXE) and ./$(CLI)$(EXE) ($(HOST_OS)/$(HOST_ARCH), version $(VERSION))"
 
-## dist: 交叉编译全部目标（Linux + Windows）到 dist/
+## dist: 交叉编译全部目标（Linux + Windows + fpk）到 dist/
 dist:
 	@mkdir -p $(DIST)
 	@cp LICENSE $(DIST)/LICENSE
@@ -85,6 +89,7 @@ dist:
 	done
 	@$(MAKE) --no-print-directory windows
 	@$(MAKE) --no-print-directory client
+	@$(MAKE) --no-print-directory fpk
 	@$(MAKE) --no-print-directory checksums
 
 ## windows: 交叉编译 Windows exe（amd64/arm64，服务端 + CLI + 客户端）
@@ -144,6 +149,27 @@ android-keystore:
 client:
 	@mkdir -p $(DIST)
 	go run ./tools/buildclient -root . -out $(DIST)/lanbox-client.html
+
+## fpk: 打飞牛 fnOS 应用包（dist/lanbox-fpk-x86.fpk 与 dist/lanbox-fpk-arm.fpk）
+fpk:
+	@mkdir -p $(DIST)
+	@set -eu; \
+	for t in $(FPK_TARGETS); do \
+		plat=$${t%%:*}; \
+		arch=$${t#*:}; \
+		stage=$(DIST)/.fpk-$$plat; \
+		rm -rf $$stage; mkdir -p $$stage; \
+		echo "==> $(APP)-fpk-$$plat.fpk  (linux/$$arch)"; \
+		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch \
+			go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $$stage/$(APP) $(CMD); \
+		go run ./tools/buildfpk -template deploy/fpk -bin $$stage/$(APP) \
+			-platform $$plat -version "$(VERSION)" -out $(DIST)/$(APP)-fpk-$$plat.fpk; \
+		rm -rf $$stage; \
+	done
+
+## fpk-icons: 重新生成 deploy/fpk 里的包图标与桌面入口图标
+fpk-icons:
+	go run ./tools/buildfpk -icons deploy/fpk
 
 # NDK 自带 clang 的宿主标签（Windows/MSYS 下是 windows-x86_64）
 NDK_HOST_TAG := $(shell uname -s | sed -e 's/^MINGW.*/windows-x86_64/' -e 's/^MSYS.*/windows-x86_64/' -e 's/^CYGWIN.*/windows-x86_64/' -e 's/^Linux/linux-x86_64/' -e 's/^Darwin/darwin-x86_64/')

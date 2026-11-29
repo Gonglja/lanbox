@@ -1,0 +1,30 @@
+[
+  {
+    "stepTitle": "lanbox",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "lanbox 会以专用用户运行。内容、附件、账号和证书都保存在 @appdata/lanbox/data，升级或重装应用不会动它。"
+      },
+      {
+        "type": "password",
+        "field": "wizard_admin_password",
+        "label": "管理员 admin 的登录密码",
+        "rules": [
+          {
+            "required": true,
+            "message": "请设置登录密码"
+          },
+          {
+            "min": 8,
+            "message": "密码至少 8 位"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "安装完成后在飞牛桌面点 lanbox 图标，会用新标签页打开 https://当前设备:10725/；第一次打开需点「高级 → 继续前往」信任自签证书。<br><br>忘记密码时在 SSH 里执行 <code>sudo bash /var/apps/lanbox/cmd/main reset-password</code>，会打印新密码，然后到应用中心点「启动」。"
+      }
+    ]
+  }
+]

@@ -1,0 +1,5 @@
+#!/bin/bash
+# fnOS 升级完文件后调用；配置和数据都在 @appconf / @appdata，不随 target 替换。
+printf '%s - upgraded %s %s -> %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${TRIM_APPNAME:-lanbox}" "${TRIM_OLD_APPVER:-}" "${TRIM_APPVER:-}" \
+    >> "${TRIM_PKGVAR:-/tmp}/info.log" 2>/dev/null || true
+exit 0

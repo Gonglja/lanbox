@@ -1,0 +1,4 @@
+#!/bin/bash
+# fnOS 在安装 / 升级 / 卸载前调用；先停掉旧实例，避免端口和 pid 文件打架。
+bash "$(dirname "$0")/main" stop >/dev/null 2>&1 || true
+exit 0

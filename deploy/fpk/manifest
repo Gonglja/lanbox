@@ -1,0 +1,15 @@
+appname               = lanbox
+version               = @VERSION@
+display_name          = lanbox
+desc                  = 文件与消息共享服务：任一端打开网页发布文字和文件，另一端取走。<br>首次打开需信任自签证书；初始管理员密码见应用日志 info.log。
+platform              = @PLATFORM@
+source                = thirdparty
+maintainer            = Gonglja
+maintainer_url        = https://github.com/Gonglja/lanbox
+distributor           = Gonglja
+distributor_url       = https://github.com/Gonglja/lanbox
+service_port          = 10725
+checkport             = true
+ctl_stop              = true
+desktop_uidir         = ui
+desktop_applaunchname = lanbox.main

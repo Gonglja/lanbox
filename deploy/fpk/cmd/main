@@ -1,0 +1,254 @@
+#!/bin/bash
+# lanbox 在飞牛 fnOS 上的生命周期脚本：main start|stop|status|reset-password
+#
+# fnOS 会以 config/privilege 里声明的包用户（lanbox）执行本脚本，并在调用时
+# 注入 TRIM_* 环境变量。这里只用这些变量定位目录，不硬编码卷号：
+#   TRIM_APPDEST  已安装的 target 目录（app.tgz 解包到这里）
+#   TRIM_PKGETC   应用配置目录（config.json 放这里）
+#   TRIM_PKGVAR   运行时数据目录（data/、日志、pid）
+#   TRIM_SERVICE_PORT  manifest.service_port（10725）
+#
+# 退出码遵循 fnOS 约定：0 成功 / 1 失败 / status 时 3 表示未运行。
+
+set -u
+
+APPNAME=lanbox
+RUN_USER="${TRIM_USERNAME:-$APPNAME}"
+TARGET="${TRIM_APPDEST:-/var/apps/$APPNAME/target}"
+ETCDIR="${TRIM_PKGETC:-/var/apps/$APPNAME/etc}"
+VARDIR="${TRIM_PKGVAR:-/var/apps/$APPNAME/var}"
+PORT="${TRIM_SERVICE_PORT:-10725}"
+
+BIN="$TARGET/$APPNAME"
+CONFIG="$ETCDIR/config.json"
+DATADIR="$VARDIR/data"
+LOGFILE="$VARDIR/info.log"
+PIDFILE="$VARDIR/lanbox.pid"
+# 首次随机生成的 admin 密码会摘一份到这里（0600），省得用户去翻整份日志。
+PW_FILE="$ETCDIR/initial-admin-password.txt"
+
+log_msg() {
+    printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOGFILE" 2>/dev/null || true
+}
+
+# fail 把用户可见的错误同时写到 stderr、日志和 fnOS 的临时日志文件。
+fail() {
+    echo "lanbox: $1" >&2
+    log_msg "ERROR: $1"
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        echo "lanbox: $1" > "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+    return 1
+}
+
+pid_of() {
+    [ -r "$PIDFILE" ] || return 1
+    head -n 1 "$PIDFILE" 2>/dev/null | tr -dc '0-9'
+}
+
+is_running() {
+    pid="$(pid_of)"
+    [ -n "$pid" ] || return 1
+    if ! kill -0 "$pid" 2>/dev/null; then
+        rm -f "$PIDFILE"
+        return 1
+    fi
+    # 防 PID 重用：/proc 可用时确认命令行里是本应用的二进制（带 lanbox 名字）。
+    # 用 basename 而不是完整路径，因为网页触发重启时 lanbox 会 syscall.Exec 到
+    # @appcenter 下的真实路径（不再是 /var/apps/.../target 这个软链）。
+    if [ -r "/proc/$pid/cmdline" ]; then
+        tr '\0' ' ' < "/proc/$pid/cmdline" | grep -Eq "(^|/)$APPNAME( |$)" || {
+            rm -f "$PIDFILE"
+            return 1
+        }
+    fi
+    return 0
+}
+
+ensure_dirs() {
+    mkdir -p "$ETCDIR" "$VARDIR" "$DATADIR" 2>/dev/null || return 1
+}
+
+# 首启后把随机密码摘到 PW_FILE；安装向导指定的密码不回显，也就不需要摘。
+ensure_password_file() {
+    [ -f "$PW_FILE" ] && { chmod 600 "$PW_FILE" 2>/dev/null || true; return 0; }
+    [ -f "$DATADIR/users.json" ] || return 0
+    pw="$(grep -m1 '^  密  码: ' "$LOGFILE" 2>/dev/null | sed 's/^  密  码: *//')"
+    [ -n "$pw" ] || return 0
+    ( umask 077; printf '%s\n' "$pw" > "$PW_FILE" ) 2>/dev/null || return 0
+    log_msg "initial admin password saved to $PW_FILE"
+    return 0
+}
+
+# 首次启动生成 config.json；之后不再覆盖，网页「管理」里的修改都写在这个文件里。
+ensure_config() {
+    [ -f "$CONFIG" ] && return 0
+    tmp="$CONFIG.tmp.$$"
+    cat > "$tmp" <<EOF || { rm -f "$tmp"; return 1; }
+{
+  "listen": ":$PORT",
+  "data_dir": "$DATADIR",
+  "update": { "check": "off" }
+}
+EOF
+    mv -f "$tmp" "$CONFIG" || { rm -f "$tmp"; return 1; }
+    log_msg "created $CONFIG"
+    return 0
+}
+
+# fnOS 正常以包用户执行；万一有人 sudo 直接跑本脚本，重新以包用户执行，
+# 避免把进程、数据文件和 pid 写成 root 属主。
+start_app() {
+    if [ "$(id -u)" -eq 0 ] && [ "$RUN_USER" != "root" ]; then
+        if command -v runuser >/dev/null 2>&1; then
+            exec runuser -u "$RUN_USER" -- "$0" start
+        fi
+        fail "请通过 fnOS 应用中心启动，或以 $RUN_USER 用户执行"
+        return 1
+    fi
+    if is_running; then
+        return 0
+    fi
+    if ! ensure_dirs; then
+        fail "无法创建应用目录 $VARDIR"
+        return 1
+    fi
+    if ! ensure_config; then
+        fail "无法写入配置 $CONFIG"
+        return 1
+    fi
+    if [ ! -x "$BIN" ]; then
+        chmod 0755 "$BIN" 2>/dev/null || true
+    fi
+    if [ ! -x "$BIN" ]; then
+        fail "找不到可执行文件 $BIN"
+        return 1
+    fi
+
+    had_users=0
+    [ -f "$DATADIR/users.json" ] && had_users=1
+
+    # 安装向导里设置的密码只在还没有用户库时用一次；之后不再传给进程。
+    initial_pw=""
+    if [ "$had_users" -eq 0 ]; then
+        initial_pw="${wizard_admin_password:-}"
+        if [ -z "$initial_pw" ] && [ -f "$PW_FILE" ]; then
+            initial_pw="$(head -n 1 "$PW_FILE" 2>/dev/null | tr -d '\r')"
+        fi
+    fi
+
+    log_msg "starting $BIN (port $PORT)"
+    cd "$TARGET" || { fail "无法进入 $TARGET"; return 1; }
+    if [ -n "$initial_pw" ]; then
+        LANBOX_ADMIN_PASSWORD="$initial_pw" nohup "$BIN" -config "$CONFIG" >> "$LOGFILE" 2>&1 &
+    else
+        nohup "$BIN" -config "$CONFIG" >> "$LOGFILE" 2>&1 &
+    fi
+    pid=$!
+    printf '%s\n' "$pid" > "$PIDFILE"
+
+    # 等端口就绪（最多 20 秒）；进程提前退出就直接判失败。
+    i=0
+    while [ "$i" -lt 40 ]; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            rm -f "$PIDFILE"
+            fail "启动失败，详见 $LOGFILE"
+            return 1
+        fi
+        if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
+            # 端口能被连上也可能只是别的进程占着；稍等一下确认 lanbox 自己还活着。
+            sleep 0.3
+            if kill -0 "$pid" 2>/dev/null; then
+                log_msg "started pid=$pid"
+                if [ "$had_users" -eq 0 ]; then
+                    ensure_password_file
+                fi
+                return 0
+            fi
+            rm -f "$PIDFILE"
+            fail "端口 $PORT 被占用或进程已退出，详见 $LOGFILE"
+            return 1
+        fi
+        i=$((i + 1))
+        sleep 0.5
+    done
+
+    kill -TERM "$pid" 2>/dev/null || true
+    rm -f "$PIDFILE"
+    fail "20 秒内端口 $PORT 未就绪，详见 $LOGFILE"
+    return 1
+}
+
+stop_app() {
+    if ! is_running; then
+        rm -f "$PIDFILE"
+        log_msg "not running"
+        return 0
+    fi
+    pid="$(pid_of)"
+
+    log_msg "stopping pid=$pid"
+    kill -TERM "$pid" 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 20 ] && kill -0 "$pid" 2>/dev/null; do
+        i=$((i + 1))
+        sleep 0.5
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        log_msg "kill -KILL pid=$pid"
+        kill -KILL "$pid" 2>/dev/null || true
+    fi
+    rm -f "$PIDFILE"
+    return 0
+}
+
+# 用 root 执行时切到包用户，避免重置出 root 属主的 users.json。
+run_as_app() {
+    if [ "$(id -u)" -eq 0 ] && [ "$RUN_USER" != "root" ]; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$RUN_USER" -- "$@"
+            return $?
+        fi
+        return 1
+    fi
+    "$@"
+}
+
+# 忘记密码时用：先停服务，重置 admin 密码并打印新密码；之后到应用中心点启动。
+reset_password() {
+    stop_app
+    if [ -f "$CONFIG" ]; then
+        run_as_app "$BIN" -reset-admin-password -config "$CONFIG"
+    else
+        LANBOX_DATA_DIR="$DATADIR" run_as_app "$BIN" -reset-admin-password
+    fi
+    rc=$?
+    log_msg "reset admin password rc=$rc"
+    if [ "$rc" -eq 0 ]; then
+        rm -f "$PW_FILE"
+        echo "密码已重置。重启应用后生效：在 fnOS 应用中心点 lanbox 的「启动」。" >&2
+    fi
+    return "$rc"
+}
+
+case "${1:-}" in
+start)
+    start_app
+    ;;
+stop)
+    stop_app
+    ;;
+status)
+    if is_running; then
+        exit 0
+    fi
+    exit 3
+    ;;
+reset-password)
+    reset_password
+    ;;
+*)
+    echo "usage: $0 {start|stop|status|reset-password}" >&2
+    exit 1
+    ;;
+esac

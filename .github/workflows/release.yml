@@ -10,6 +10,7 @@ name: release
 #   lanbox-cli-windows-{amd64,arm64}.exe         Windows 命令行客户端
 #   lanbox-agent-windows-{amd64,arm64}.exe       Windows 托盘客户端
 #   lanbox-client.html                           纯 web 客户端（单文件）
+#   lanbox-fpk-x86.fpk / lanbox-fpk-arm.fpk      飞牛 fnOS 应用包（应用中心手动安装）
 #   lanbox-android.apk                           Android（arm64-v8a）
 #   LICENSE / SHA256SUMS
 
@@ -109,7 +110,7 @@ jobs:
             echo "$out"
           fi
 
-      - name: 交叉编译（Linux + Windows + CLI + agent + 纯 web 客户端）
+      - name: 交叉编译（Linux + Windows + CLI + agent + 纯 web 客户端 + fpk）
         env:
           VERSION: ${{ steps.ver.outputs.version }}
         run: make dist VERSION="$VERSION"
@@ -230,6 +231,7 @@ jobs:
             | `lanbox-cli-*` | 命令行客户端（与服务端同平台） |
             | `lanbox-agent-windows-*.exe` | Windows 托盘客户端（剪贴板上传） |
             | `lanbox-client.html` | 纯 web 客户端，单文件，浏览器直接打开 |
+            | `lanbox-fpk-x86.fpk` / `lanbox-fpk-arm.fpk` | 飞牛 fnOS 应用包（应用中心「手动安装」；x86 选 x86，aarch64 选 arm） |
             | `lanbox-android.apk` | Android（arm64-v8a，minSdk 26）；未配签名 secrets 时为 `lanbox-android-debug.apk` |
 
             快速开始：`chmod +x lanbox-linux-amd64 && ./lanbox-linux-amd64`，首次启动会打印 admin 随机密码。

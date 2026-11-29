@@ -16,6 +16,13 @@ Makefile    text eol=lf
 *.ps1       text eol=crlf
 gradlew     text eol=lf
 
+# 飞牛 fpk 模板里的脚本没有扩展名，必须保持 LF（CRLF 会让 fnOS 的 bash 报错）。
+deploy/fpk/manifest      text eol=lf
+deploy/fpk/app/ui/config text eol=lf
+deploy/fpk/cmd/**        text eol=lf
+deploy/fpk/config/**     text eol=lf
+deploy/fpk/wizard/**     text eol=lf
+
 # 前端与文档：留着 git 的自动判断，但检出统一 LF。
 *.js        text eol=lf
 *.css       text eol=lf
@@ -45,3 +52,4 @@ LICENSE     text eol=lf
 *.png       binary
 *.ico       binary
 *.apk       binary
+*.fpk       binary

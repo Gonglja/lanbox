@@ -1,0 +1,15 @@
+#!/bin/bash
+# fnOS 安装完文件后调用。
+# 安装向导里设置的首个 admin 密码先落一份到 @appconf（0600），main start 首启时
+# 通过 LANBOX_ADMIN_PASSWORD 交给 lanbox；没有用户库时才写，避免覆盖已有密码。
+ETCDIR="${TRIM_PKGETC:-/var/apps/lanbox/etc}"
+VARDIR="${TRIM_PKGVAR:-/var/apps/lanbox/var}"
+
+mkdir -p "$ETCDIR" "$VARDIR" 2>/dev/null || true
+if [ -n "${wizard_admin_password:-}" ] && [ ! -f "$VARDIR/data/users.json" ]; then
+    ( umask 077; printf '%s\n' "$wizard_admin_password" > "$ETCDIR/initial-admin-password.txt" ) 2>/dev/null || true
+fi
+
+printf '%s - installed %s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${TRIM_APPNAME:-lanbox}" "${TRIM_APPVER:-}" \
+    >> "$VARDIR/info.log" 2>/dev/null || true
+exit 0

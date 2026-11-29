@@ -19,6 +19,7 @@
 - **手机扫码即连**：服务端 Web UI 侧栏「扫码连接」与状态页都能出连接二维码（服务端自写 QR 编码器，零依赖），手机相机扫一下就能打开
 - **局域网发现**：客户端可探测 `.local` 名称（走系统 mDNS 解析），连上一台后还能让服务端列出网内所有实例
 - **在线更新**：服务端与 Windows 客户端都能查新版本、一键升级（SHA256 + 魔数双重校验、旧版本留作 `.old`）并按需回滚；静默检查默认关闭、可在设置里开启，升级永远需要人点
+- **飞牛 fnOS 应用包**：`make fpk` 直接产出 `.fpk`，在 fnOS 应用中心「手动安装」后像原生应用一样启停、查看日志（见下文）
 
 ## 快速开始
 
@@ -204,10 +205,62 @@ make android-env        # 只检查前置，缺什么报什么
 - 开机自启在 Android 15+ 可能被系统拒绝（`dataSync` 类型的后台启动限制）；被拒时打开 App 会自动恢复服务
 - 手机自签证书，其它设备首次访问需要手动信任；想省事可以在手机上换用受信任证书（把 pem 放进数据目录并改配置）
 
+## 飞牛 fnOS 应用（fpk）
+
+`make fpk` 会把 Linux 版服务端打成飞牛 fnOS 原生的 `.fpk` 安装包（无需 Docker，纯静态二进制）：
+
+```bash
+make fpk        # dist/lanbox-fpk-x86.fpk（x86_64）与 dist/lanbox-fpk-arm.fpk（ARM64）
+make dist       # 其它产物之外一并产出上面两个 fpk
+```
+
+安装：fnOS「应用中心 → 手动安装」选对应架构的 `.fpk`（`uname -m` 是 `aarch64` 就选 `-arm`）。
+包由仓库自带的纯 Go 打包器 `tools/buildfpk` 生成（`deploy/fpk/` 是模板），**未签名**，适合本地/内网安装。
+要上架应用中心，先准备已替换版本号/放入二进制的暂存目录，再交给官方 `fnpack` 签名打包：
+
+```bash
+go run ./tools/buildfpk -stage dist/fpk-x86 -bin dist/lanbox-linux-amd64 -platform x86 -version 1.2.3
+fnpack build --directory dist/fpk-x86 --key developer.key --cert developer.crt
+```
+
+| 项 | 取值 |
+|---|---|
+| 桌面入口 | 点应用图标用新标签页打开 `https://<NAS>:10725/`（`type: url`；自签证书不能嵌 iframe） |
+| 端口 | 固定 `10725`（manifest `service_port`；被占用时应用中心会拒绝启动） |
+| 配置 | `/vol*/@appconf/lanbox/config.json`（首次启动自动生成，网页「管理」里改的也写在这里） |
+| 数据 | `/vol*/@appdata/lanbox/data/`（内容、附件、账号、证书都在这里，备份它即可） |
+| 日志 | `/vol*/@appdata/lanbox/info.log` |
+| 运行用户 | 专用包用户 `lanbox`（`config/privilege`，非 root） |
+
+**登录密码**：安装向导会让你直接设置 `admin` 的密码（至少 8 位），没有固定默认密码。
+如果跳过了向导、或从旧包升级上来，lanbox 会在首启时随机生成一个，并写到：
+
+```bash
+# 首启密码（0600；登录成功后建议删掉）
+sudo cat /vol*/@appconf/lanbox/initial-admin-password.txt
+
+# 安装/首启日志（应用中心里的「日志」也是这个文件）
+sudo tail -n 40 /vol*/@appdata/lanbox/info.log
+```
+
+两个文件都不存在通常说明应用还没启动成功：先在应用中心把 lanbox 启动起来；
+如果应用已在运行但仍无密码（例如之前已经初始化过），直接重置：
+
+```bash
+# 会停服务、重置 admin 密码并打印新密码；之后到应用中心点「启动」
+sudo bash /var/apps/lanbox/cmd/main reset-password
+```
+
+- 自签证书：浏览器第一次打开点「高级 → 继续前往」；想免警告可把 `/vol*/@appdata/lanbox/data/tls/cert.pem` 导入信任库，或在配置里换成受信任证书
+- 升级：用新版本 `.fpk` 在应用中心覆盖安装，`@appdata` 与 `@appconf` 不动；网页里的「在线更新」默认关闭，建议走应用中心
+- 卸载：应用中心卸载；数据是否保留由 fnOS 的卸载选项决定
+- `cmd/main` 负责 start / stop / status / reset-password，路径全部用 `TRIM_APPDEST` / `TRIM_PKGETC` / `TRIM_PKGVAR` 定位，不硬编码卷号
+- 安装时会让用户设置 `admin` 密码；旧包/跳导向导时随机生成，并保存到 `@appconf/lanbox/initial-admin-password.txt`
+
 ## 交叉编译
 
 ```bash
-make dist     # 产出 dist/ 下 14 个静态二进制（Linux + Windows，服务端 + CLI + 客户端）+ 单文件网页 + LICENSE + SHA256SUMS
+make dist     # 产出 dist/ 下 14 个静态二进制（Linux + Windows，服务端 + CLI + 客户端）+ 2 个 fpk + 单文件网页 + LICENSE + SHA256SUMS
 ```
 
 | 产物 | 适用 |
@@ -221,6 +274,8 @@ make dist     # 产出 dist/ 下 14 个静态二进制（Linux + Windows，服�
 | `dist/lanbox-windows-arm64.exe` | Windows on ARM |
 | `dist/lanbox-agent-windows-arm64.exe` | Windows 客户端（ARM64） |
 | `dist/lanbox-client.html` | 纯 web 客户端（单文件，任意浏览器打开） |
+| `dist/lanbox-fpk-x86.fpk` | 飞牛 fnOS 应用包（x86_64，应用中心手动安装） |
+| `dist/lanbox-fpk-arm.fpk` | 飞牛 fnOS 应用包（ARM64） |
 | `dist/lanbox-android.apk` | Android App（服务端 + 客户端一体，仅 arm64，见上节） |
 | `dist/LICENSE` | 许可证正文（MIT）；分发产物时请一并带上 |
 | `dist/SHA256SUMS` | 上面全部产物的校验和 |

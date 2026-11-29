@@ -62,6 +62,7 @@ jobs:
           set -eu
           CGO_ENABLED=0 go build -trimpath -o /tmp/lanbox ./cmd/lanbox
           CGO_ENABLED=0 go build -trimpath -o /tmp/lanbox-cli ./cmd/lanbox-cli
+          make fpk VERSION=0.0.0-ci
 
       - name: build (windows)
         if: runner.os == 'Windows'

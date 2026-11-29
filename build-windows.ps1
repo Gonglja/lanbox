@@ -5,10 +5,12 @@
 .DESCRIPTION
   Cross-compiles (or natively builds) the lanbox server, CLI and desktop agent
   for Windows amd64 / arm64 into dist\, using the same file names as `make dist`.
+  Add -WithFpk to also build the 飞牛 fnOS packages (dist\lanbox-fpk-{x86,arm}.fpk).
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File build-windows.ps1
   powershell -ExecutionPolicy Bypass -File build-windows.ps1 -Version v1.2.3 -Arch amd64
+  powershell -ExecutionPolicy Bypass -File build-windows.ps1 -WithFpk
 #>
 [CmdletBinding()]
 param(
@@ -17,7 +19,8 @@ param(
   [string]$Arch = "all",
   [string]$OutDir = "dist",
   [switch]$NoTrim,
-  [switch]$NoAgent
+  [switch]$NoAgent,
+  [switch]$WithFpk
 )
 
 $ErrorActionPreference = "Stop"
@@ -66,6 +69,32 @@ foreach ($a in $arches) {
 
 Remove-Item Env:\GOOS -ErrorAction SilentlyContinue
 Remove-Item Env:\GOARCH -ErrorAction SilentlyContinue
+
+if ($WithFpk) {
+  # 飞牛 fpk：Linux 二进制 + 纯 Go 打包器；打包器本身要用宿主平台跑。
+  foreach ($p in @(@{ Plat = "x86"; Arch = "amd64" }, @{ Plat = "arm"; Arch = "arm64" })) {
+    $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("lanbox-fpk-" + $p.Plat)
+    New-Item -ItemType Directory -Force -Path $stage | Out-Null
+    $bin = Join-Path $stage "lanbox"
+    $fpk = Join-Path $OutDir ("lanbox-fpk-{0}.fpk" -f $p.Plat)
+    Write-Host "==> $fpk  (linux/$($p.Arch))"
+
+    $env:CGO_ENABLED = "0"
+    $env:GOOS = "linux"
+    $env:GOARCH = $p.Arch
+    & go build @goFlags -ldflags $ldflags -o $bin ./cmd/lanbox
+    $binExit = $LASTEXITCODE
+    # 打包器要在 Windows 上执行，必须清掉交叉编译环境。
+    Remove-Item Env:\GOOS -ErrorAction SilentlyContinue
+    Remove-Item Env:\GOARCH -ErrorAction SilentlyContinue
+    if ($binExit -ne 0) { throw "build failed: $bin" }
+
+    & go run ./tools/buildfpk -template deploy/fpk -bin $bin -platform $p.Plat -version $Version -out $fpk
+    if ($LASTEXITCODE -ne 0) { throw "fpk packaging failed: $($p.Plat)" }
+    Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+    $built += Get-Item $fpk
+  }
+}
 
 Write-Host ""
 Write-Host "built $($built.Count) artifacts (version $Version):"

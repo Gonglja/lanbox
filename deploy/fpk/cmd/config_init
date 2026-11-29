@@ -1,0 +1,3 @@
+#!/bin/bash
+# fnOS 在配置变更前调用；lanbox 的配置由网页直接写 config.json，无需额外处理。
+exit 0

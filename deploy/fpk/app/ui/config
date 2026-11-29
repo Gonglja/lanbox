@@ -1,0 +1,14 @@
+{
+    ".url": {
+        "lanbox.main": {
+            "title": "lanbox",
+            "desc": "文件与消息共享",
+            "icon": "images/icon_{0}.png",
+            "type": "url",
+            "protocol": "https",
+            "port": "10725",
+            "url": "/",
+            "allUsers": true
+        }
+    }
+}
