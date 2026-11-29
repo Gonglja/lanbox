@@ -264,6 +264,10 @@ Windows 版说明：
 - 改 `listen` 后的「立即重启」可用：Windows 没有 `exec(2)`，实现是**启动新进程再退出旧进程**（PID 会变）。
 - `data/tls`、会话文件的 0600/0700 收紧只在类 Unix 平台生效；Windows 用文件系统 ACL，Go 的权限位不适用。
 - mDNS 通告与 `lanbox-cli discover` 在 Windows 上可用（会逐网卡加入组播组并固定出口，避免被虚拟网卡抢走）。
+- 仓库带 `.gitattributes`：`*.go` / `Makefile` 强制 LF 检出（`*.ps1`、`*.bat` 保持 CRLF）。
+  没有它时 Windows 上 `core.autocrlf=true` 会把整棵树检成 CRLF，`make check` 的 gofmt 会误报每个文件。
+- `Makefile` 的 recipe 行只用 ASCII：GBK 控制台（cp936）下 sh 会把中文字符尾字节
+  当成下个字符吃掉，`make check` 曾因此报 `unexpected EOF while looking for matching '"'`。
 
 
 
@@ -279,9 +283,14 @@ git tag v1.2.3
 git push github v1.2.3        # 推到 GitHub 才会有 CI；镜像仓库另推 origin
 ```
 
-CI 跑 `go vet` + `go test`（gofmt 只打告警不阻塞）→ `make dist`（Linux/Windows/CLI/agent/纯 web 客户端）
-→ `make android`（NDK 编 `liblanbox.so` + Gradle `assembleRelease`），最后把 `dist/*` 全量传到
-该 tag 的 GitHub Release 上。
+CI 分两条 workflow：
+
+- `.github/workflows/ci.yml`：每次 push / PR 跑 `gofmt` + `go vet` + `go test` + 本平台编译
+  （ubuntu 与 windows 两档，Windows 档额外验 `desktop,production` 标签的 agent 能否编出）。
+- `.github/workflows/release.yml`：tag 触发，跑 `go vet` + `go test` 后 `make dist`
+  （Linux/Windows/CLI/agent/纯 web 客户端）→ `make android`（NDK 编 `liblanbox.so` +
+  Gradle `assembleRelease`），最后把 `dist/*` 全量传到该 tag 的 GitHub Release 上。
+  发版流程不再重复跑 gofmt（那一步由 ci.yml 把关）。
 
 - 版本号注入：`lanbox -version` 用 tag 名（去掉 `v`），APK 的 `versionName` 同源，
   `versionCode = major*10000 + minor*100 + patch`（非 semver 的 tag 退化为 1）。

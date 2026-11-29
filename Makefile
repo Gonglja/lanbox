@@ -14,6 +14,11 @@
 #   make clean      清掉 dist/ 与本机二进制
 #
 # 所有产物都是 CGO_ENABLED=0 的静态二进制，可直接拷到目标机器运行。
+#
+# 约定：**recipe 行（Tab 开头、会被 shell 执行）只用 ASCII**。
+# 中文在 GBK 控制台（Windows 默认 cp936）下会让 sh 把多字节字符的尾字节
+# 当成下一个字符吃掉，"make check" 曾因此报 unexpected EOF；注释和 ## 说明
+# 不经过 shell，中文不受影响。
 
 APP      := lanbox
 CMD      := ./cmd/lanbox
@@ -56,7 +61,7 @@ all: dist
 build:
 	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(APP)$(EXE) $(CMD)
 	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(CLI)$(EXE) $(CLI_CMD)
-	@echo "已生成 ./$(APP)$(EXE) 与 ./$(CLI)$(EXE)（$(HOST_OS)/$(HOST_ARCH)，版本 $(VERSION)）"
+	@echo "built ./$(APP)$(EXE) and ./$(CLI)$(EXE) ($(HOST_OS)/$(HOST_ARCH), version $(VERSION))"
 
 ## dist: 交叉编译全部目标（Linux + Windows）到 dist/
 dist:
@@ -107,9 +112,9 @@ agent:
 ifeq ($(HOST_OS),windows)
 	CGO_ENABLED=0 go build -tags $(AGENT_TAGS) $(GOFLAGS) \
 		-ldflags "$(AGENT_LDFLAGS)" -o $(AGENT)$(EXE) $(AGENT_CMD)
-	@echo "已生成 ./$(AGENT)$(EXE)（版本 $(VERSION)）"
+	@echo "built ./$(AGENT)$(EXE) (version $(VERSION))"
 else
-	@echo "lanbox-agent 只能在 Windows 上运行；交叉编译请用 make windows" >&2
+	@echo "lanbox-agent runs on Windows only; use 'make windows' to cross compile" >&2
 	@exit 1
 endif
 
@@ -180,8 +185,14 @@ fmt:
 
 ## check: 提交前自检（格式 + 静态检查 + 测试）
 check:
-	@out=$$(gofmt -l .); \
-	if [ -n "$$out" ]; then echo "以下文件未格式化："; echo "$$out"; exit 1; fi
+	@files=$$(gofmt -l . | grep -v '^$$' || true); \
+	if [ -n "$$files" ]; then \
+		echo "gofmt: these files are not formatted:"; \
+		echo "$$files"; \
+		echo "run 'make fmt' to fix them"; \
+		exit 1; \
+	fi; \
+	echo "gofmt: ok"
 	go vet ./...
 	go test ./... -count=1
 
@@ -194,7 +205,7 @@ install: build
 	install -d $(DESTDIR)$(PREFIX)/bin
 	install -m 0755 $(APP) $(DESTDIR)$(PREFIX)/bin/$(APP)
 	install -m 0755 $(CLI) $(DESTDIR)$(PREFIX)/bin/$(CLI)
-	@echo "已安装 $(APP) 与 $(CLI) 到 $(DESTDIR)$(PREFIX)/bin"
+	@echo "installed $(APP) and $(CLI) into $(DESTDIR)$(PREFIX)/bin"
 
 ## clean: 清理构建产物
 clean:
@@ -202,5 +213,5 @@ clean:
 
 ## help: 列出可用目标
 help:
-	@echo "用法: make [目标]"
+	@echo "usage: make <target>"
 	@grep -E '^## ' $(MAKEFILE_LIST) | sed 's/^## /  /'

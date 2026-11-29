@@ -68,8 +68,8 @@ jobs:
           cache: true
 
       - name: 自检（go vet + go test）
-        # 没直接用 make check：仓库里有几个结构体字段是手对齐的，gofmt 会改；
-        # 所以格式只做提示不阻塞，真正阻塞的是 vet 与 test。
+        # 发版只卡 vet 与 test：gofmt 由 ci.yml 在每次 push / PR 把关，
+        # 到发版这一步再报格式问题没有意义（tag 已经打出去了）。
         # 失败时把关键行以 ::error:: 输出，方便在 Actions 摘要里直接看到（日志需要登录）。
         run: |
           set +e

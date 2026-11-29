@@ -1,0 +1,73 @@
+name: ci
+
+# 每次 push / PR 都跑 vet + test + gofmt。
+# 发版走 release.yml（tag 触发），这两条互不重叠。
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["v*"]
+  pull_request:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      # 一个平台失败不影响另一个跑完（Windows 侧的问题不该掩盖 Linux 的结果）。
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        # windows-latest 默认是 pwsh，这里统一用 bash（两个镜像都自带）。
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "::error::gofmt: these files are not formatted (run 'make fmt'):"
+            echo "$files"
+            exit 1
+          fi
+          echo "gofmt: ok"
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./... -count=1
+
+      # 产物能否编译通过（含 Windows GUI 标签的 agent）单独验证一次，
+      # 避免"测试绿但交叉编译坏了"。
+      - name: build (linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          CGO_ENABLED=0 go build -trimpath -o /tmp/lanbox ./cmd/lanbox
+          CGO_ENABLED=0 go build -trimpath -o /tmp/lanbox-cli ./cmd/lanbox-cli
+
+      - name: build (windows)
+        if: runner.os == 'Windows'
+        run: |
+          set -eu
+          CGO_ENABLED=0 go build -trimpath -o lanbox.exe ./cmd/lanbox
+          CGO_ENABLED=0 go build -trimpath -o lanbox-cli.exe ./cmd/lanbox-cli
+          CGO_ENABLED=0 go build -trimpath -tags desktop,production \
+            -ldflags "-H=windowsgui" -o lanbox-agent.exe ./cmd/lanbox-agent

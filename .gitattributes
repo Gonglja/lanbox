@@ -1,0 +1,47 @@
+# 统一行尾，避免 Windows（core.autocrlf=true）检出 CRLF 后
+# "gofmt -l ." 把每个 .go 文件都判成未格式化（make check 会失败）。
+#
+# 仓库里存的始终是 LF；这里强制检出也用 LF，跨平台结果一致。
+
+* text=auto
+.gitattributes text eol=lf
+
+# Go 源码与构建脚本必须是 LF：gofmt 只认 LF。
+*.go        text eol=lf
+*.mod       text eol=lf
+*.sum       text eol=lf
+Makefile    text eol=lf
+*.mk        text eol=lf
+*.sh        text eol=lf
+*.ps1       text eol=crlf
+gradlew     text eol=lf
+
+# 前端与文档：留着 git 的自动判断，但检出统一 LF。
+*.js        text eol=lf
+*.css       text eol=lf
+*.html      text eol=lf
+*.json      text eol=lf
+*.md        text eol=lf
+*.yml       text eol=lf
+*.yaml      text eol=lf
+*.svg       text eol=lf
+
+# 其余需要 LF 的文本（systemd unit、Gradle/Kotlin/Android 资源等）。
+# *.bat / *.ps1 保留 CRLF：它们是 Windows 脚本。
+.gitignore  text eol=lf
+LICENSE     text eol=lf
+*.service   text eol=lf
+*.kt        text eol=lf
+*.kts       text eol=lf
+*.xml       text eol=lf
+*.properties text eol=lf
+*.bat       text eol=crlf
+
+# 二进制与构建产物不当文本处理。
+*.exe       binary
+*.jar       binary
+*.jks       binary
+*.so        binary
+*.png       binary
+*.ico       binary
+*.apk       binary
