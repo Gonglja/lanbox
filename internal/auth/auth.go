@@ -92,17 +92,27 @@ func Open(path string, ttl time.Duration) (*Manager, error) {
 
 // BootstrapAdmin 在用户库为空时创建 admin 并返回随机密码。
 func (m *Manager) BootstrapAdmin() (password string, created bool, err error) {
+	return m.BootstrapAdminWithPassword("")
+}
+
+// BootstrapAdminWithPassword 在用户库为空时创建 admin。password 为空时随机生成；
+// 非空时使用调用方给的密码（例如 fnOS 安装向导让用户自己设置，避免首启密码只出现一次）。
+func (m *Manager) BootstrapAdminWithPassword(password string) (string, bool, error) {
 	m.mu.RLock()
 	empty := len(m.users) == 0
 	m.mu.RUnlock()
 	if !empty {
 		return "", false, nil
 	}
-	pw := GeneratePassword()
-	if err := m.CreateUser("admin", pw, true); err != nil {
+	if password == "" {
+		password = GeneratePassword()
+	} else if err := validatePassword(password); err != nil {
 		return "", false, err
 	}
-	return pw, true, nil
+	if err := m.CreateUser("admin", password, true); err != nil {
+		return "", false, err
+	}
+	return password, true, nil
 }
 
 // Verify 校验用户名密码。

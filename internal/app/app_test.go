@@ -152,6 +152,28 @@ func TestAdminPasswordOnlyOnFirstRun(t *testing.T) {
 	_ = b.Shutdown()
 }
 
+func TestInitialAdminPasswordFromEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LANBOX_ADMIN_PASSWORD", "wizard-chosen-pass")
+	opts := Options{
+		CfgPath: filepath.Join(dir, "config.json"),
+		Web:     fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("ok")}},
+		Log:     log.New(io.Discard, "", 0),
+		Locked:  map[string]string{"data_dir": filepath.Join(dir, "data")},
+	}
+	a, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Shutdown()
+	if got := a.AdminPassword(); got != "" {
+		t.Fatalf("向导设置的密码不应回显到控制台，得到 %q", got)
+	}
+	if _, ok := a.am.Verify("admin", "wizard-chosen-pass"); !ok {
+		t.Fatal("应能用 LANBOX_ADMIN_PASSWORD 指定的密码登录")
+	}
+}
+
 func TestRingKeepsLastLines(t *testing.T) {
 	r := NewRing(3)
 	for _, line := range []string{"a\n", "b\n", "c\n", "d\n"} {

@@ -171,13 +171,18 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	pw, created, err := a.am.BootstrapAdmin()
+	pw, created, err := a.am.BootstrapAdminWithPassword(cfg.InitialAdminPassword)
 	if err != nil {
 		return nil, err
 	}
 	if created {
-		a.bootstrapPassword = pw
-		a.log.Printf("info: 已创建管理员账号 admin（密码请从宿主界面查看）")
+		if cfg.InitialAdminPassword != "" {
+			// 用户自己设置的密码不回显到日志/控制台。
+			a.log.Printf("info: 已按安装向导设置的密码创建管理员账号 admin")
+		} else {
+			a.bootstrapPassword = pw
+			a.log.Printf("info: 已创建管理员账号 admin（密码请从宿主界面查看）")
+		}
 	}
 
 	a.st, err = store.Open(filepath.Join(cfg.DataDir, "items"), storeOpts(cfg))

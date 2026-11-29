@@ -49,6 +49,10 @@ type Config struct {
 	MDNS            MDNS   `json:"mdns"`
 	Update          Update `json:"update"`
 
+	// InitialAdminPassword 只来自环境变量 LANBOX_ADMIN_PASSWORD（fnOS 安装向导
+	// 用它设置首个 admin 的密码），不落 config.json、也不回传前端。
+	InitialAdminPassword string `json:"-"`
+
 	// Origins 记录每个字段来自哪一层（default/file/env/web），供网页标注来源。
 	Origins map[string]string `json:"-"`
 }
@@ -244,8 +248,9 @@ func applyEnv(c *Config, origins map[string]string) error {
 		c.Update.URL = strings.TrimSpace(v)
 		mark("update.url")
 	}
-	// 令牌只走环境变量：不落 config.json、不出现在 /api/config。
+	// 令牌与初始密码只走环境变量：不落 config.json、不出现在 /api/config。
 	c.Update.Token = os.Getenv("LANBOX_UPDATE_TOKEN")
+	c.InitialAdminPassword = os.Getenv("LANBOX_ADMIN_PASSWORD")
 	return nil
 }
 

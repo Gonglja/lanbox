@@ -79,6 +79,31 @@ func TestBootstrapAdminOnce(t *testing.T) {
 	}
 }
 
+func TestBootstrapAdminWithPassword(t *testing.T) {
+	m := newManager(t)
+	pw, created, err := m.BootstrapAdminWithPassword("user-chosen-pass")
+	if err != nil || !created {
+		t.Fatalf("首次应创建管理员: created=%v err=%v", created, err)
+	}
+	if pw != "user-chosen-pass" {
+		t.Fatalf("应返回调用方给的密码，得到 %q", pw)
+	}
+	if u, ok := m.Verify("admin", "user-chosen-pass"); !ok || !u.IsAdmin {
+		t.Fatal("应能用指定密码登录且是管理员")
+	}
+	if pw2, created2, err := m.BootstrapAdminWithPassword("another-pass"); err != nil || created2 || pw2 != "" {
+		t.Fatalf("已有用户时不应再创建: created=%v pw=%q err=%v", created2, pw2, err)
+	}
+
+	weak := newManager(t)
+	if _, _, err := weak.BootstrapAdminWithPassword("short"); !errors.Is(err, ErrWeakPassword) {
+		t.Fatalf("过短密码应被拒绝，得到 %v", err)
+	}
+	if _, ok := weak.Verify("admin", "short"); ok {
+		t.Fatal("拒绝后不应创建账号")
+	}
+}
+
 func TestCreateUserAndPersist(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "users.json")
