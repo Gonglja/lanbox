@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -14,6 +15,7 @@ type Service struct {
 	Host     string            `json:"host"`
 	Addrs    []net.IP          `json:"addrs"`
 	Port     int               `json:"port"`
+	HTTPPort int               `json:"http_port,omitempty"` // 明文 HTTP 端口，0 = 未启用
 	TXT      map[string]string `json:"txt"`
 }
 
@@ -152,6 +154,9 @@ func (s *browseState) services() []Service {
 		sort.Slice(svc.Addrs, func(i, j int) bool { return svc.Addrs[i].String() < svc.Addrs[j].String() })
 		if svc.TXT == nil {
 			svc.TXT = map[string]string{}
+		}
+		if n, err := strconv.Atoi(strings.TrimSpace(svc.TXT["http"])); err == nil && n > 0 && n <= 65535 {
+			svc.HTTPPort = n
 		}
 		out = append(out, *svc)
 	}

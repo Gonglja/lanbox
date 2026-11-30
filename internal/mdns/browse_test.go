@@ -74,3 +74,15 @@ func TestBrowseTimeoutsWithoutTraffic(t *testing.T) {
 		t.Fatalf("无响应时应返回空结果，得到 %+v %v", got, err)
 	}
 }
+
+func TestServiceHTTPPortFromTXT(t *testing.T) {
+	st := newBrowseState()
+	st.instances["x"] = &Service{
+		Instance: "x",
+		TXT:      map[string]string{"http": "10726"},
+	}
+	svcs := st.services()
+	if len(svcs) != 1 || svcs[0].HTTPPort != 10726 {
+		t.Fatalf("应从 TXT 读出明文端口，得到 %+v", svcs)
+	}
+}

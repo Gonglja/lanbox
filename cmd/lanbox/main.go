@@ -134,6 +134,9 @@ func printAccessURLs(info app.Info, logger *log.Logger) {
 	if info.MDNSEnabled {
 		logger.Printf("  https://%s.local%s （mDNS）", info.MDNSHostname, addrSuffix)
 	}
+	for _, url := range info.HTTPAddrs {
+		logger.Printf("  %s（明文，勿在不可信网络使用）", url)
+	}
 }
 
 // rollbackSelf 把 lanbox.exe.old 换回来；不需要服务能启动，专治升级后起不来。
