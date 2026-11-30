@@ -2,8 +2,10 @@ package config
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -156,5 +158,54 @@ func TestLiveLockedKeys(t *testing.T) {
 	}
 	if got := l.Current().Listen; got != ":8443" {
 		t.Fatalf("DropWebOverride 后锁字段丢失: %q", got)
+	}
+}
+
+func TestHTTPListenOverrideAndRestart(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	writeFile(t, cfgPath, `{"data_dir":`+jsonPath(dir)+`}`)
+	l, err := OpenLive(cfgPath, Hooks{})
+	if err != nil {
+		t.Fatalf("OpenLive 失败: %v", err)
+	}
+
+	desired := l.Current()
+	desired.HTTPListen = "127.0.0.1:0"
+	res, err := l.Update(desired)
+	if err != nil {
+		t.Fatalf("Update 失败: %v", err)
+	}
+	if len(res.RestartRequired) != 1 || res.RestartRequired[0] != "http_listen" {
+		t.Fatalf("http_listen 应需要重启，得到 %+v", res)
+	}
+	if got := l.Current().HTTPListen; got != "127.0.0.1:0" {
+		t.Fatalf("当前配置未更新: %q", got)
+	}
+	raw, err := os.ReadFile(WebConfigPath(l.Current()))
+	if err != nil {
+		t.Fatalf("读覆盖文件失败: %v", err)
+	}
+	if !strings.Contains(string(raw), `"http_listen": "127.0.0.1:0"`) {
+		t.Fatalf("覆盖文件未写入 http_listen: %s", raw)
+	}
+
+	// 与 listen 同端口必须被拒绝（Validate 兜住）。
+	bad := l.Current()
+	bad.HTTPListen = bad.Listen
+	if _, err := l.Update(bad); err == nil {
+		t.Fatal("http_listen 与 listen 同端口应报错")
+	}
+
+	// 端口已被占用时返回 ErrListenUnavailable。
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	busy := l.Current()
+	busy.HTTPListen = ln.Addr().String()
+	if _, err := l.Update(busy); !errors.Is(err, ErrListenUnavailable) {
+		t.Fatalf("端口被占用应返回 ErrListenUnavailable，得到 %v", err)
 	}
 }

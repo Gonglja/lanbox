@@ -28,7 +28,7 @@ var (
 )
 
 // restartFields 是修改后必须重启才能生效的字段。
-var restartFields = []string{"listen", "data_dir", "tls.cert_file", "tls.key_file"}
+var restartFields = []string{"listen", "http_listen", "data_dir", "tls.cert_file", "tls.key_file"}
 
 // RestartFields 返回必须重启才能生效的字段名。
 func RestartFields() []string { return append([]string(nil), restartFields...) }
@@ -199,6 +199,13 @@ func (l *Live) Update(desired Config) (Result, error) {
 		}
 		_ = ln.Close()
 	}
+	if desired.HTTPListen != prev.HTTPListen && desired.HTTPListen != "" {
+		ln, err := net.Listen("tcp", desired.HTTPListen)
+		if err != nil {
+			return res, fmt.Errorf("%w: %v", ErrListenUnavailable, err)
+		}
+		_ = ln.Close()
+	}
 
 	base, err := Baseline(l.cfgPath)
 	if err != nil {
@@ -312,6 +319,11 @@ func clearOverride(o *Overrides, key string) bool {
 			o.Listen = nil
 			return true
 		}
+	case "http_listen":
+		if o.HTTPListen != nil {
+			o.HTTPListen = nil
+			return true
+		}
 	case "data_dir":
 		if o.DataDir != nil {
 			o.DataDir = nil
@@ -369,6 +381,7 @@ func changedKeys(prev, next Config) []string {
 		}
 	}
 	add("listen", prev.Listen != next.Listen)
+	add("http_listen", prev.HTTPListen != next.HTTPListen)
 	add("data_dir", prev.DataDir != next.DataDir)
 	add("tls.cert_file", prev.TLS.CertFile != next.TLS.CertFile)
 	add("tls.key_file", prev.TLS.KeyFile != next.TLS.KeyFile)
