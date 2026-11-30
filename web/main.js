@@ -145,6 +145,7 @@ function showLogin() {
   $('btn-toggle-password').title = '显示密码';
   clearLoginError();
   $('login-host').textContent = location.host || 'lanbox';
+  $('login-plain-warn').hidden = location.protocol !== 'http:';
   (remembered ? password : username).focus();
   runHooks('showLogin');
 }

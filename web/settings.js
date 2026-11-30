@@ -18,6 +18,12 @@ const GROUPS = [
     title: '网络与证书',
     fields: [
       { key: 'listen', label: '监听地址', type: 'text', hint: '如 :10725 或 192.168.1.9:10725（改后需重启）' },
+      {
+        key: 'http_listen',
+        label: '明文 HTTP 端口',
+        type: 'text',
+        hint: '留空关闭；如 :10726（改后需重启；明文传输，勿在不可信网络使用）',
+      },
       { key: 'tls.cert_file', label: '证书文件', type: 'text', hint: '留空则用自签证书' },
       { key: 'tls.key_file', label: '私钥文件', type: 'text', hint: '与证书同时留空或同时填写' },
       { key: 'data_dir', label: '数据目录', type: 'text' },
