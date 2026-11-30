@@ -35,6 +35,8 @@ type Options struct {
 	// IfaceAddrs 提供宿主机自己的非回环 IP（Android 上 Go 拿不到网卡列表）。
 	// 为 nil 时只依赖 net.Interfaces()。
 	IfaceAddrs func() []string
+	// PlainHTTP 返回明文监听的实际端口（0 = 未启用）与错误文本。
+	PlainHTTP func() (port int, errMsg string)
 	// Update 返回在线更新管理器，nil 或返回 nil 表示不支持（所有 /api/update* 返回 501）。
 	Update func() UpdateManager
 }
@@ -64,6 +66,7 @@ type Server struct {
 	loopbackToken   string
 	restartDisabled bool
 	ifaceAddrs      func() []string
+	plainHTTP       func() (int, string)
 	update          func() UpdateManager
 	loopbackLimiter *auth.Limiter
 	discoverMu      sync.Mutex
@@ -97,6 +100,7 @@ func New(opts Options) *Server {
 		loopbackToken:   opts.LoopbackToken,
 		restartDisabled: opts.RestartDisabled,
 		ifaceAddrs:      opts.IfaceAddrs,
+		plainHTTP:       opts.PlainHTTP,
 		update:          opts.Update,
 		loopbackLimiter: auth.NewLimiter(time.Minute, 10, time.Minute),
 		startedAt:       opts.StartedAt,

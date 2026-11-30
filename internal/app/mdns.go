@@ -15,8 +15,9 @@ import (
 
 // MDNSRunner 负责通告器的启动、热更与状态适配。
 type MDNSRunner struct {
-	Log      *log.Logger
-	CertPath string
+	Log       *log.Logger
+	CertPath  string
+	PlainPort func() int // 明文 HTTP 端口（0 = 未启用）
 
 	mu       sync.Mutex
 	r        *mdns.Responder
