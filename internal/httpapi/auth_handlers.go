@@ -58,10 +58,7 @@ func (s *Server) handleLoopbackLogin(w http.ResponseWriter, r *http.Request) {
 		s.writeStoreErr(w, err)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: token, Path: "/",
-		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, Expires: expires,
-	})
+	http.SetCookie(w, sessionCookieFor(r, token, expires))
 	w.Header().Set("Cache-Control", "no-store")
 	s.log.Printf("info: 本地回环引导登录成功")
 	http.Redirect(w, r, "/", http.StatusFound)
@@ -89,10 +86,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.writeStoreErr(w, err)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: token, Path: "/",
-		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, Expires: expires,
-	})
+	http.SetCookie(w, sessionCookieFor(r, token, expires))
 	s.log.Printf("info: %s 从 %s 登录成功", u.Username, ip)
 
 	out := loginOutput{Username: u.Username, IsAdmin: u.IsAdmin}
@@ -106,11 +100,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	s.auth.Drop(tokenFrom(r))
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: "", Path: "/",
-		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
-		Expires: time.Unix(0, 0),
-	})
+	http.SetCookie(w, sessionCookieFor(r, "", time.Unix(0, 0)))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -137,10 +127,6 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 改密会踢掉该用户所有会话，这里顺手清掉 Cookie
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: "", Path: "/",
-		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
-		Expires: time.Unix(0, 0),
-	})
+	http.SetCookie(w, sessionCookieFor(r, "", time.Unix(0, 0)))
 	w.WriteHeader(http.StatusNoContent)
 }

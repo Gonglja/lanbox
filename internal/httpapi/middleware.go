@@ -19,8 +19,38 @@ const (
 	ctxToken
 )
 
-// sessionCookie 是会话 Cookie 名。
-const sessionCookie = "sid"
+const (
+	// sessionCookie 是明文 HTTP 通道的会话 Cookie 名（不带 Secure）。
+	sessionCookie = "sid"
+	// secureSessionCookie 是 HTTPS 通道的会话 Cookie 名。
+	// __Host- 前缀要求 Secure + Path=/ + 无 Domain，浏览器拒绝非安全来源写入，
+	// 所以明文端口注入的同名 Cookie 影响不到 HTTPS 会话。
+	secureSessionCookie = "__Host-sid"
+)
+
+// isPlain 判断请求是否来自明文监听（不走代理头，直连语义）。
+func isPlain(r *http.Request) bool { return r.TLS == nil }
+
+// cookieNameFor 按通道选会话 Cookie 名；两侧互不读取对方的名字。
+func cookieNameFor(r *http.Request) string {
+	if isPlain(r) {
+		return sessionCookie
+	}
+	return secureSessionCookie
+}
+
+// sessionCookieFor 构造会话 Cookie：零值 expires 表示会话 Cookie。
+func sessionCookieFor(r *http.Request, value string, expires time.Time) *http.Cookie {
+	c := &http.Cookie{
+		Name: cookieNameFor(r), Value: value, Path: "/",
+		HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Secure: !isPlain(r),
+	}
+	if !expires.IsZero() {
+		c.Expires = expires
+	}
+	return c
+}
 
 // chain 组合所有全局中间件。
 func (s *Server) chain(next http.Handler) http.Handler {
@@ -182,11 +212,7 @@ func (s *Server) withAuth(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if fromCookie {
-			http.SetCookie(w, &http.Cookie{
-				Name: sessionCookie, Value: token, Path: "/",
-				HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
-				Expires: time.Now().Add(s.current().SessionTTL()),
-			})
+			http.SetCookie(w, sessionCookieFor(r, token, time.Now().Add(s.current().SessionTTL())))
 		}
 		ctx := context.WithValue(r.Context(), ctxUser, u)
 		ctx = context.WithValue(ctx, ctxToken, token)
@@ -206,7 +232,7 @@ func requestToken(r *http.Request) (token string, fromCookie bool) {
 		// 其他认证方案不当作会话令牌，直接判为未登录，避免误用。
 		return "", false
 	}
-	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+	if c, err := r.Cookie(cookieNameFor(r)); err == nil && c.Value != "" {
 		return c.Value, true
 	}
 	// 查询串令牌只对安全方法开放：媒体要能直接放进 <img>/<video>，SSE 要能用

@@ -172,12 +172,12 @@ func TestSameOriginLoginDoesNotLeakToken(t *testing.T) {
 	// 同时确认同源登录仍然下发 cookie
 	found := false
 	for _, ck := range resp.Cookies() {
-		if ck.Name == "sid" && ck.Value != "" {
+		if ck.Name == "__Host-sid" && ck.Value != "" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal("同源登录应设置 sid cookie")
+		t.Fatal("同源登录应设置 __Host-sid cookie")
 	}
 }
 
