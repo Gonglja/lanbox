@@ -286,3 +286,46 @@ func TestUpdateTokenNotSerialized(t *testing.T) {
 		t.Fatal("令牌不该出现在配置 JSON 里")
 	}
 }
+
+func TestHTTPListenDefaultsAndValidation(t *testing.T) {
+	if got := Defaults().HTTPListen; got != "" {
+		t.Fatalf("默认 http_listen 应为空，得到 %q", got)
+	}
+	for _, bad := range []string{"10726", ":abc", ":10725", "127.0.0.1:10725"} {
+		c := Defaults()
+		c.HTTPListen = bad
+		if err := c.Validate(); err == nil {
+			t.Fatalf("http_listen=%q 应校验失败", bad)
+		}
+	}
+	c := Defaults()
+	c.HTTPListen = ":10726"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("合法 http_listen 不应报错: %v", err)
+	}
+	if got := c.HTTPPort(); got != 10726 {
+		t.Fatalf("HTTPPort 应为 10726，得到 %d", got)
+	}
+	if got := (Config{}).HTTPPort(); got != 0 {
+		t.Fatalf("未启用时 HTTPPort 应为 0，得到 %d", got)
+	}
+}
+
+func TestHTTPListenEnv(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"mdns":{"enabled":false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LANBOX_HTTP_LISTEN", ":10800")
+	c, err := Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load 失败: %v", err)
+	}
+	if c.HTTPListen != ":10800" {
+		t.Fatalf("环境变量未生效: %q", c.HTTPListen)
+	}
+	if c.Origins["http_listen"] != "env" {
+		t.Fatalf("来源应标 env，得到 %q", c.Origins["http_listen"])
+	}
+}

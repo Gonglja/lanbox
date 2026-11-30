@@ -72,6 +72,12 @@ func New(o Options) (*Client, error) {
 func (c *Client) BaseURL() string { return c.base.String() }
 
 // do 发起一次请求，并统一处理会话 Cookie 与结构化错误。
+// cookieHeader 同时带两个会话 Cookie 名：服务端按通道只认其中一个，
+// 这里两个都发，凭据在 http 与 https 之间切换时不必重新登录。
+func cookieHeader(sid string) string {
+	return "__Host-sid=" + sid + "; sid=" + sid
+}
+
 // 返回的 resp 由调用方负责 Close；状态码 >= 400 时已转成 *Error。
 func (c *Client) do(ctx context.Context, method, p string, body io.Reader, ctype string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.base.String()+p, body)
@@ -79,7 +85,7 @@ func (c *Client) do(ctx context.Context, method, p string, body io.Reader, ctype
 		return nil, err
 	}
 	if c.sid != "" {
-		req.Header.Set("Cookie", "sid="+c.sid)
+		req.Header.Set("Cookie", cookieHeader(c.sid))
 	}
 	if ctype != "" {
 		req.Header.Set("Content-Type", ctype)
@@ -150,7 +156,8 @@ func Login(ctx context.Context, baseURL, username, password string, httpc *http.
 	}
 	sid := ""
 	for _, ck := range resp.Cookies() {
-		if ck.Name == "sid" {
+		// HTTPS 通道用 __Host-sid，明文通道用 sid；CLI/agent 两种都认。
+		if ck.Name == "sid" || ck.Name == "__Host-sid" {
 			sid = ck.Value
 		}
 	}

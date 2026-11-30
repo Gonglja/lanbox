@@ -99,6 +99,10 @@ function render(st) {
     ]),
   ];
 
+  if (location.protocol === 'http:') {
+    nodes.push(note('当前为明文连接（http）：内容与管理操作都不加密，勿在不可信网络使用。'));
+  }
+
   if (st.admin) {
     const disk = diskValue(st.admin.disk);
     nodes.push(
@@ -106,6 +110,13 @@ function render(st) {
         ['用户', `${st.admin.users} 个`],
         ['磁盘剩余', disk.value, { error: disk.error }],
         ['监听地址', st.admin.listen || '未知', { mono: true }],
+        [
+          '明文 HTTP',
+          st.admin.http_listen
+            ? (st.admin.http_port ? `${st.admin.http_listen}（实际 :${st.admin.http_port}）` : st.admin.http_listen)
+            : '关闭',
+          st.admin.http_listen_error ? { error: st.admin.http_listen_error } : { mono: true },
+        ],
         ['存储目录', st.admin.items_dir || '未知', { mono: true }],
         ['mDNS', mdnsText(st.admin.mdns)],
       ]),

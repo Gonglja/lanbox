@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"lanbox/internal/auth"
@@ -58,6 +59,8 @@ type Options struct {
 type Info struct {
 	Listen        string
 	Addrs         []string // https://host:port，127.0.0.1 排最前
+	HTTPAddrs     []string // http://host:port；未启用明文端口时为空
+	HTTPListenErr string   // 明文端口绑定/运行失败的原因
 	CertPath      string
 	CertPin       string // 叶证书 DER 的 sha256 hex
 	MDNSEnabled   bool
@@ -77,9 +80,11 @@ type App struct {
 	am   *auth.Manager
 	srv  *httpapi.Server
 	// 以下字段在 Start 时创建
-	httpSrv *http.Server
-	ln      net.Listener
-	mdns    *MDNSRunner
+	httpSrv  *http.Server
+	ln       net.Listener
+	plainSrv *http.Server
+	plainLn  net.Listener
+	mdns     *MDNSRunner
 
 	certPath          string
 	keyPath           string
@@ -90,6 +95,11 @@ type App struct {
 	mu       sync.Mutex
 	running  bool
 	serveErr chan error
+	// plainMu 单独保护 plainErr：Start 持有 a.mu 期间也会写它，不能复用 a.mu。
+	plainMu  sync.Mutex
+	plainErr string
+	// plainPort 存明文监听的实际端口（0 = 未启用），用原子量避免与 a.mu 嵌套。
+	plainPort atomic.Int64
 
 	// 在线更新：update 为 nil 表示不支持。
 	update       *updater.Manager
@@ -205,7 +215,7 @@ func New(opts Options) (*App, error) {
 		a.log.Printf("info: 已生成自签证书 %s（浏览器首次访问需手动信任）", certPath)
 	}
 
-	a.mdns = &MDNSRunner{Log: a.log, CertPath: certPath}
+	a.mdns = &MDNSRunner{Log: a.log, CertPath: certPath, PlainPort: a.plainPORT}
 	a.srv = httpapi.New(httpapi.Options{
 		Cfg:                cfg,
 		Store:              a.st,
@@ -221,6 +231,7 @@ func New(opts Options) (*App, error) {
 		LoopbackToken:      a.loopbackToken,
 		RestartDisabled:    opts.OnRestart == nil,
 		IfaceAddrs:         a.localIPs,
+		PlainHTTP:          a.PlainStatus,
 		Update: func() httpapi.UpdateManager {
 			if a.update == nil {
 				return nil
@@ -243,6 +254,92 @@ func (a *App) ResetAdmin() (string, error) {
 	return pw, nil
 }
 
+// plainPORT 返回明文监听的实际端口（0 = 未启用）；不取 a.mu，供 mDNS 回调使用。
+func (a *App) plainPORT() int { return int(a.plainPort.Load()) }
+
+// PlainStatus 返回明文监听的端口与错误文本（供状态页与连接信息使用）。
+func (a *App) PlainStatus() (int, string) {
+	a.plainMu.Lock()
+	errMsg := a.plainErr
+	a.plainMu.Unlock()
+	return a.plainPORT(), errMsg
+}
+
+// startPlain 起明文 HTTP 监听；失败只记警告，不影响主 HTTPS 服务。
+// 调用方持有 a.mu，所以这里只碰 plainMu / plainPort。
+func (a *App) startPlain(cfg config.Config) {
+	if cfg.HTTPListen == "" {
+		return
+	}
+	ln, err := net.Listen("tcp", cfg.HTTPListen)
+	if err != nil {
+		a.plainMu.Lock()
+		a.plainErr = err.Error()
+		a.plainMu.Unlock()
+		a.log.Printf("warn: 明文 HTTP 端口 %s 绑定失败：%v（HTTPS 继续服务）", cfg.HTTPListen, err)
+		return
+	}
+	port := 0
+	if _, p, perr := net.SplitHostPort(ln.Addr().String()); perr == nil {
+		if n, cerr := strconv.Atoi(p); cerr == nil {
+			port = n
+		}
+	}
+	srv := &http.Server{
+		Handler:           a.srv,
+		ReadHeaderTimeout: 20 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	a.plainLn = ln
+	a.plainSrv = srv
+	a.plainPort.Store(int64(port))
+	a.log.Printf("info: 监听 %s（明文 HTTP，勿在不可信网络使用）", cfg.HTTPListen)
+	go func() {
+		serr := srv.Serve(ln)
+		if serr != nil && !errors.Is(serr, http.ErrServerClosed) && !errors.Is(serr, net.ErrClosed) {
+			a.plainMu.Lock()
+			a.plainErr = serr.Error()
+			a.plainMu.Unlock()
+			a.log.Printf("error: 明文 HTTP 服务异常退出: %v", serr)
+		}
+	}()
+}
+
+// addrHosts 返回可访问本机的主机串（IPv6 已加方括号），127.0.0.1 最前。
+func (a *App) addrHosts() []string {
+	hosts := make([]string, 0, 8)
+	seen := map[string]bool{}
+	add := func(ip string) {
+		host := ip
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]"
+		}
+		if host == "" || seen[host] {
+			return
+		}
+		seen[host] = true
+		hosts = append(hosts, host)
+	}
+	add("127.0.0.1")
+	for _, ip := range a.opts.LanIPs {
+		if ip != "" {
+			add(ip)
+		}
+	}
+	if ips, err := tlsutil.LocalIPs(); err == nil {
+		for _, ip := range ips {
+			if ip == "127.0.0.1" || ip == "::1" {
+				continue
+			}
+			if parsed := net.ParseIP(ip); parsed != nil && parsed.IsLinkLocalUnicast() {
+				continue
+			}
+			add(ip)
+		}
+	}
+	return hosts
+}
+
 // Start 启动 mDNS 通告与 HTTPS 监听；重复调用是幂等的。
 func (a *App) Start() error {
 	a.mu.Lock()
@@ -252,7 +349,6 @@ func (a *App) Start() error {
 	}
 
 	cfg := a.live.Current()
-	a.mdns.Apply(cfg)
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil && cfg.Origins["listen"] == "web" && a.opts.Locked["listen"] == "" {
@@ -271,6 +367,8 @@ func (a *App) Start() error {
 		return fmt.Errorf("监听 %s 失败: %w", cfg.Listen, err)
 	}
 	a.ln = ln
+	a.startPlain(cfg)
+	a.mdns.Apply(cfg)
 
 	a.httpSrv = &http.Server{
 		Handler:           a.srv,
@@ -310,10 +408,16 @@ func (a *App) ServeErr() <-chan error { return a.serveErr }
 func (a *App) Shutdown() error {
 	a.mu.Lock()
 	httpSrv, ln, mdnsRunner := a.httpSrv, a.ln, a.mdns
+	plainSrv, plainLn := a.plainSrv, a.plainLn
 	running := a.running
 	a.running = false
 	a.httpSrv, a.ln = nil, nil
+	a.plainSrv, a.plainLn = nil, nil
 	a.mu.Unlock()
+	a.plainMu.Lock()
+	a.plainErr = ""
+	a.plainMu.Unlock()
+	a.plainPort.Store(0)
 
 	a.stopUpdateChecks()
 	if mdnsRunner != nil {
@@ -330,10 +434,16 @@ func (a *App) Shutdown() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := httpSrv.Shutdown(ctx)
-	// ServeTLS 可能还没把 ln 注册进 http.Server（Start 后立即 Shutdown 的竞态），
+	if plainSrv != nil {
+		_ = plainSrv.Shutdown(ctx)
+	}
+	// Serve/ServeTLS 可能还没把 ln 注册进 http.Server（Start 后立即 Shutdown 的竞态），
 	// 那时 Shutdown 一个监听都关不到，端口会一直被占着；这里显式再关一次。
 	if ln != nil {
 		_ = ln.Close()
+	}
+	if plainLn != nil {
+		_ = plainLn.Close()
 	}
 	if err != nil {
 		return fmt.Errorf("关闭服务超时: %w", err)
@@ -394,41 +504,28 @@ func (a *App) buildInfo() Info {
 	if port != 443 {
 		suffix = fmt.Sprintf(":%d", port)
 	}
-	addrs := make([]string, 0, 8)
-	seen := map[string]bool{}
-	add := func(ip string) {
-		host := ip
-		if strings.Contains(host, ":") {
-			host = "[" + host + "]"
-		}
-		url := "https://" + host + suffix
-		if seen[url] {
-			return
-		}
-		seen[url] = true
-		addrs = append(addrs, url)
+	hosts := a.addrHosts()
+	addrs := make([]string, 0, len(hosts))
+	for _, h := range hosts {
+		addrs = append(addrs, "https://"+h+suffix)
 	}
-	add("127.0.0.1")
-	for _, ip := range a.opts.LanIPs {
-		if ip != "" {
-			add(ip)
+
+	httpAddrs := make([]string, 0, len(hosts))
+	httpPort, httpErr := a.PlainStatus()
+	if httpPort > 0 {
+		httpSuffix := ""
+		if httpPort != 80 {
+			httpSuffix = fmt.Sprintf(":%d", httpPort)
 		}
-	}
-	ips, err := tlsutil.LocalIPs()
-	if err == nil {
-		for _, ip := range ips {
-			if ip == "127.0.0.1" || ip == "::1" {
-				continue
-			}
-			if parsed := net.ParseIP(ip); parsed != nil && parsed.IsLinkLocalUnicast() {
-				continue
-			}
-			add(ip)
+		for _, h := range hosts {
+			httpAddrs = append(httpAddrs, "http://"+h+httpSuffix)
 		}
 	}
 	return Info{
 		Listen:        cfg.Listen,
 		Addrs:         addrs,
+		HTTPAddrs:     httpAddrs,
+		HTTPListenErr: httpErr,
 		CertPath:      a.certPath,
 		CertPin:       certFingerprint(a.certPath),
 		MDNSEnabled:   cfg.MDNS.Enabled,

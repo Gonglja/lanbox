@@ -38,6 +38,7 @@ type MDNS struct {
 // Config 是 lanbox 的全部配置项。
 type Config struct {
 	Listen          string `json:"listen"`
+	HTTPListen      string `json:"http_listen"` // 空 = 不开启明文端口
 	DataDir         string `json:"data_dir"`
 	TLS             TLS    `json:"tls"`
 	MaxFileSizeMB   int64  `json:"max_file_size_mb"`
@@ -77,7 +78,7 @@ func Defaults() Config {
 
 // editableKeys 是网页可读写的字段（点号路径）。
 var editableKeys = []string{
-	"listen", "data_dir", "tls.cert_file", "tls.key_file",
+	"listen", "http_listen", "data_dir", "tls.cert_file", "tls.key_file",
 	"max_file_size_mb", "max_item_size_mb", "min_free_disk_mb",
 	"max_files_per_item", "max_text_bytes", "session_ttl_hours",
 	"mdns.enabled", "mdns.hostname", "mdns.instance",
@@ -167,6 +168,10 @@ func applyEnv(c *Config, origins map[string]string) error {
 	if v, ok := os.LookupEnv("LANBOX_LISTEN"); ok {
 		c.Listen = v
 		mark("listen")
+	}
+	if v, ok := os.LookupEnv("LANBOX_HTTP_LISTEN"); ok {
+		c.HTTPListen = strings.TrimSpace(v)
+		mark("http_listen")
 	}
 	if v, ok := os.LookupEnv("LANBOX_DATA_DIR"); ok {
 		c.DataDir = v
@@ -269,6 +274,15 @@ func (c Config) Validate() error {
 	if c.Listen == "" {
 		return errors.New("listen 不能为空，例如 \":10725\"")
 	}
+	if c.HTTPListen != "" {
+		n, err := PortOf(c.HTTPListen)
+		if err != nil {
+			return fmt.Errorf("http_listen %v", err)
+		}
+		if n != 0 && n == c.ListenPort() {
+			return errors.New("http_listen 与 listen 不能使用同一端口")
+		}
+	}
 	if c.DataDir == "" {
 		return errors.New("data_dir 不能为空")
 	}
@@ -349,6 +363,31 @@ func (c Config) ListenPort() int {
 	n, err := strconv.Atoi(port)
 	if err != nil || n <= 0 || n > 65535 {
 		return 10725
+	}
+	return n
+}
+
+// PortOf 从 ":10726" / "127.0.0.1:10726" 解析端口；0 表示由系统分配。
+func PortOf(addr string) (int, error) {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 0, fmt.Errorf("必须是 host:port 形式，例如 \":10726\"")
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 0 || n > 65535 {
+		return 0, fmt.Errorf("端口 %q 不合法", port)
+	}
+	return n, nil
+}
+
+// HTTPPort 是明文 HTTP 端口；未启用时返回 0。
+func (c Config) HTTPPort() int {
+	if c.HTTPListen == "" {
+		return 0
+	}
+	n, err := PortOf(c.HTTPListen)
+	if err != nil {
+		return 0
 	}
 	return n
 }

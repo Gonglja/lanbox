@@ -47,7 +47,7 @@ func (c *Client) DownloadFile(ctx context.Context, itemID string, f File, o Down
 		return err
 	}
 	if c.sid != "" {
-		req.Header.Set("Cookie", "sid="+c.sid)
+		req.Header.Set("Cookie", cookieHeader(c.sid))
 	}
 	if offset > 0 {
 		req.Header.Set("Range", "bytes="+strconv.FormatInt(offset, 10)+"-")
@@ -153,7 +153,7 @@ func (c *Client) DownloadZip(ctx context.Context, itemID, dest string, force boo
 		return err
 	}
 	if c.sid != "" {
-		req.Header.Set("Cookie", "sid="+c.sid)
+		req.Header.Set("Cookie", cookieHeader(c.sid))
 	}
 	resp, err := c.httpc.Do(req)
 	if err != nil {

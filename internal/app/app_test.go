@@ -1,9 +1,12 @@
 package app
 
 import (
+	"crypto/tls"
+	"fmt"
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -214,5 +217,115 @@ func TestBuildUpdater(t *testing.T) {
 	st := m.State()
 	if !st.Supported || st.Current != "1.2.3" {
 		t.Fatalf("状态不对: %+v", st)
+	}
+}
+
+func TestPlainHTTPListenerServes(t *testing.T) {
+	a := newTestApp(t, `{"mdns":{"enabled":false},"http_listen":"127.0.0.1:0"}`)
+	if err := a.Start(); err != nil {
+		t.Fatalf("Start 失败: %v", err)
+	}
+	port, errMsg := a.PlainStatus()
+	if port == 0 || errMsg != "" {
+		t.Fatalf("明文端口未启动: port=%d err=%q", port, errMsg)
+	}
+	info := a.Info()
+	if len(info.HTTPAddrs) == 0 || !strings.HasPrefix(info.HTTPAddrs[0], "http://127.0.0.1:") {
+		t.Fatalf("HTTPAddrs 应有回环地址: %v", info.HTTPAddrs)
+	}
+	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/api/healthz", port))
+	if err != nil {
+		t.Fatalf("明文请求失败: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("明文 /api/healthz 应 200，得到 %d", resp.StatusCode)
+	}
+
+	// 明文登录：cookie 名 sid、无 Secure。
+	body := fmt.Sprintf(`{"username":"admin","password":%q}`, a.AdminPassword())
+	resp2, err := http.Post(fmt.Sprintf("http://127.0.0.1:%d/api/login", port), "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("明文登录失败: %v", err)
+	}
+	resp2.Body.Close()
+	cookies := resp2.Cookies()
+	if len(cookies) != 1 || cookies[0].Name != "sid" || cookies[0].Secure {
+		t.Fatalf("明文应下发非 Secure 的 sid，得到 %+v", cookies)
+	}
+
+	// HTTPS 侧同时可用，且用 __Host-sid。
+	resp3, err := doHTTPS(mustReq(http.MethodPost, info.Addrs[0]+"/api/login", body))
+	if err != nil {
+		t.Fatalf("HTTPS 登录失败: %v", err)
+	}
+	defer resp3.Body.Close()
+	var secure *http.Cookie
+	for _, c := range resp3.Cookies() {
+		if c.Name == "__Host-sid" {
+			secure = c
+		}
+	}
+	if secure == nil || !secure.Secure {
+		t.Fatalf("HTTPS 应下发 Secure 的 __Host-sid，得到 %+v", resp3.Cookies())
+	}
+
+	// 隔离：明文 token 在 HTTPS 上不认。
+	req := mustReq(http.MethodGet, info.Addrs[0]+"/api/me", "")
+	req.Header.Set("Cookie", "sid="+cookies[0].Value)
+	resp4, err := doHTTPS(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp4.Body.Close()
+	if resp4.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("明文 token 到 HTTPS 应 401，得到 %d", resp4.StatusCode)
+	}
+
+	// Shutdown 释放两个端口。
+	if err := a.Shutdown(); err != nil {
+		t.Fatalf("Shutdown 失败: %v", err)
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		t.Fatalf("Shutdown 后明文端口仍被占用: %v", err)
+	}
+	_ = ln.Close()
+}
+
+func mustReq(method, url, body string) *http.Request {
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		panic(err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return req
+}
+
+// doHTTPS 用跳过证书校验的客户端发请求（自签证书）。
+func doHTTPS(req *http.Request) (*http.Response, error) {
+	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+	return (&http.Client{Transport: tr}).Do(req)
+}
+
+func TestPlainHTTPBindFailureKeepsHTTPS(t *testing.T) {
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+
+	a := newTestApp(t, fmt.Sprintf(`{"mdns":{"enabled":false},"http_listen":%q}`, busy.Addr().String()))
+	if err := a.Start(); err != nil {
+		t.Fatalf("明文端口被占用不应让 Start 失败: %v", err)
+	}
+	port, errMsg := a.PlainStatus()
+	if port != 0 || errMsg == "" {
+		t.Fatalf("应记录绑定失败: port=%d err=%q", port, errMsg)
+	}
+	if len(a.Info().Addrs) == 0 {
+		t.Fatal("HTTPS 地址应仍然可用")
 	}
 }

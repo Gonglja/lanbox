@@ -22,6 +22,7 @@ type MDNSStatus struct {
 
 type configValues struct {
 	Listen          *string        `json:"listen"`
+	HTTPListen      *string        `json:"http_listen"`
 	DataDir         *string        `json:"data_dir"`
 	TLS             *config.TLS    `json:"tls"`
 	MaxFileSizeMB   *int64         `json:"max_file_size_mb"`
@@ -37,6 +38,9 @@ type configValues struct {
 func (v configValues) applyTo(c config.Config) config.Config {
 	if v.Listen != nil {
 		c.Listen = *v.Listen
+	}
+	if v.HTTPListen != nil {
+		c.HTTPListen = *v.HTTPListen
 	}
 	if v.DataDir != nil {
 		c.DataDir = *v.DataDir

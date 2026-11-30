@@ -27,11 +27,14 @@ type statsDisk struct {
 
 // statsAdmin 是仅管理员可见的字段。
 type statsAdmin struct {
-	Users    int         `json:"users"`
-	Disk     statsDisk   `json:"disk"`
-	ItemsDir string      `json:"items_dir"`
-	Listen   string      `json:"listen"`
-	MDNS     *MDNSStatus `json:"mdns,omitempty"`
+	Users         int         `json:"users"`
+	Disk          statsDisk   `json:"disk"`
+	ItemsDir      string      `json:"items_dir"`
+	Listen        string      `json:"listen"`
+	HTTPListen    string      `json:"http_listen,omitempty"`
+	HTTPPort      int         `json:"http_port,omitempty"`
+	HTTPListenErr string      `json:"http_listen_error,omitempty"`
+	MDNS          *MDNSStatus `json:"mdns,omitempty"`
 }
 
 // statsOutput 是 GET /api/stats 的响应。admin 为 nil 时整个键省略。
@@ -58,6 +61,12 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 			Users:    len(s.auth.List()),
 			ItemsDir: filepath.Join(cfg.DataDir, "items"),
 			Listen:   cfg.Listen,
+		}
+		if s.plainHTTP != nil {
+			port, errMsg := s.plainHTTP()
+			a.HTTPPort = port
+			a.HTTPListenErr = errMsg
+			a.HTTPListen = cfg.HTTPListen
 		}
 		// 磁盘探测失败只降级该字段，不影响整体统计。
 		if free, err := s.store.FreeBytes(); err != nil {

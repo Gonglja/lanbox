@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1111,6 +1112,9 @@ func TestDownloadZipSetsNoStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/items/"+it.ID+"/zip", nil)
+	// 处理器直调时没有 TLS 握手，这里手动标记为 HTTPS，
+	// 否则会走明文通道的 Cookie 名，拿不到 __Host-sid。
+	req.TLS = &tls.ConnectionState{}
 	for _, ck := range e.client.Jar.Cookies(u) {
 		req.AddCookie(ck)
 	}
@@ -1425,5 +1429,70 @@ func TestStatsDiskErrorDegrades(t *testing.T) {
 	}
 	if out.Admin.Disk.FreeBytes != nil {
 		t.Fatalf("探测失败时不应有 free_bytes，得到 %v", *out.Admin.Disk.FreeBytes)
+	}
+}
+
+func TestSessionCookiePerScheme(t *testing.T) {
+	e := newEnv(t)
+	body := `{"username":"admin","password":"` + e.adminPassword + `"}`
+
+	// 明文：r.TLS == nil → sid，且没有 Secure。
+	plain := httptest.NewServer(e.srv.Config.Handler)
+	defer plain.Close()
+	req, err := http.NewRequest(http.MethodPost, plain.URL+"/api/login", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := plain.Client().Do(req)
+	if err != nil {
+		t.Fatalf("明文登录失败: %v", err)
+	}
+	resp.Body.Close()
+	var plainCookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Value != "" {
+			plainCookie = c
+		}
+	}
+	if plainCookie == nil || plainCookie.Name != "sid" || plainCookie.Secure {
+		t.Fatalf("明文应下发非 Secure 的 sid，得到 %+v", resp.Cookies())
+	}
+
+	// HTTPS：__Host-sid + Secure。
+	respHTTPS, _ := e.do(t, e.newJSONReq(t, http.MethodPost, "/api/login",
+		map[string]string{"username": "admin", "password": e.adminPassword}))
+	var httpsCookie *http.Cookie
+	for _, c := range respHTTPS.Cookies() {
+		if c.Name == "__Host-sid" {
+			httpsCookie = c
+		}
+	}
+	if httpsCookie == nil || !httpsCookie.Secure || httpsCookie.Path != "/" {
+		t.Fatalf("HTTPS 应下发 Secure 的 __Host-sid，得到 %+v", respHTTPS.Cookies())
+	}
+
+	// 隔离：两条通道互不认对方的 Cookie 名。
+	cases := []struct {
+		name, base, cookie, token string
+		client                    *http.Client
+	}{
+		{"明文 token 到 HTTPS", e.srv.URL, "sid", plainCookie.Value, e.clientNoJar},
+		{"HTTPS token 到明文", plain.URL, "__Host-sid", httpsCookie.Value, plain.Client()},
+	}
+	for _, c := range cases {
+		req, err := http.NewRequest(http.MethodGet, c.base+"/api/me", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Cookie", c.cookie+"="+c.token)
+		resp, err := c.client.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s 应 401，得到 %d", c.name, resp.StatusCode)
+		}
 	}
 }

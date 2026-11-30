@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"log"
 	"os"
+	"strconv"
 	"sync"
 
 	"lanbox/internal/config"
@@ -15,8 +16,9 @@ import (
 
 // MDNSRunner 负责通告器的启动、热更与状态适配。
 type MDNSRunner struct {
-	Log      *log.Logger
-	CertPath string
+	Log       *log.Logger
+	CertPath  string
+	PlainPort func() int // 明文 HTTP 端口（0 = 未启用）
 
 	mu       sync.Mutex
 	r        *mdns.Responder
@@ -24,6 +26,27 @@ type MDNSRunner struct {
 	instance string
 	host     string
 	addrs    []string
+}
+
+// txtFor 构造 mDNS TXT 记录；plainPort > 0 时附明文 HTTP 端口。
+func txtFor(cfg config.Config, plainPort int, fp string) map[string]string {
+	name := cfg.MDNS.Instance
+	if name == "" {
+		name = cfg.MDNS.Hostname
+	}
+	txt := map[string]string{
+		"v":    "1",
+		"tls":  "1",
+		"auth": "1",
+		"name": name,
+	}
+	if plainPort > 0 {
+		txt["http"] = strconv.Itoa(plainPort)
+	}
+	if fp != "" {
+		txt["fp"] = fp
+	}
+	return txt
 }
 
 // Apply 按配置（重新）发布 mDNS 通告。
@@ -39,22 +62,18 @@ func (m *MDNSRunner) Apply(cfg config.Config) {
 		m.instance, m.host, m.addrs = "", "", nil
 		return
 	}
+	plainPort := 0
+	if m.PlainPort != nil {
+		plainPort = m.PlainPort()
+	}
 	rec := mdns.Records{
 		Instance: cfg.MDNS.Instance,
 		Host:     cfg.MDNS.Hostname,
 		Port:     cfg.ListenPort(),
-		TXT: map[string]string{
-			"v":    "1",
-			"tls":  "1",
-			"auth": "1",
-		},
+		TXT:      txtFor(cfg, plainPort, certFingerprint(m.CertPath)),
 	}
 	if rec.Instance == "" {
 		rec.Instance = rec.Host
-	}
-	rec.TXT["name"] = rec.Instance
-	if fp := certFingerprint(m.CertPath); fp != "" {
-		rec.TXT["fp"] = fp
 	}
 	if m.r == nil {
 		r, err := mdns.Start(rec)

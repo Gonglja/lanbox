@@ -44,6 +44,14 @@ func (s *Server) connectInfo(r *http.Request) ConnectInfo {
 	if port != 0 && port != 443 {
 		suffix = ":" + strconv.Itoa(port)
 	}
+	plainPort := 0
+	if s.plainHTTP != nil {
+		plainPort, _ = s.plainHTTP()
+	}
+	plainSuffix := ""
+	if plainPort > 0 && plainPort != 80 {
+		plainSuffix = ":" + strconv.Itoa(plainPort)
+	}
 
 	info := ConnectInfo{Name: "lanbox", Version: s.version}
 	switch {
@@ -62,11 +70,19 @@ func (s *Server) connectInfo(r *http.Request) ConnectInfo {
 		info.URLs = append(info.URLs, ConnectURL{URL: url, Label: label, Kind: kind})
 	}
 
-	if cfg.MDNS.Enabled && cfg.MDNS.Hostname != "" {
-		add("https://"+cfg.MDNS.Hostname+".local"+suffix, "局域网名称", kindMDNS)
+	// addBoth 同时登记加密与明文地址；明文条目的标签带「明文」。
+	addBoth := func(host, label, kind string) {
+		add("https://"+host+suffix, label, kind)
+		if plainPort > 0 {
+			add("http://"+host+plainSuffix, label+"（明文）", kind)
+		}
 	}
 
-	if url := requestURL(r); url != "" && !isLoopbackHost(strings.TrimPrefix(url, "https://")) {
+	if cfg.MDNS.Enabled && cfg.MDNS.Hostname != "" {
+		addBoth(cfg.MDNS.Hostname+".local", "局域网名称", kindMDNS)
+	}
+
+	if url := requestURL(r); url != "" && !isLoopbackHost(trimScheme(url)) {
 		add(url, "当前访问地址", kindRequest)
 	}
 
@@ -80,24 +96,11 @@ func (s *Server) connectInfo(r *http.Request) ConnectInfo {
 			if ip.To4() == nil {
 				host = "[" + host + "]"
 			}
-			add("https://"+host+suffix, "本机地址", kindInterface)
+			addBoth(host, "本机地址", kindInterface)
 		}
 	}
-	if s.ifaceAddrs != nil {
-		for _, raw := range s.ifaceAddrs() {
-			ip := net.ParseIP(strings.TrimSpace(raw))
-			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-				continue
-			}
-			host := ip.String()
-			if ip.To4() == nil {
-				host = "[" + host + "]"
-			}
-			add("https://"+host+suffix, "本机地址", kindInterface)
-		}
-	}
-	for _, iface := range interfaceURLs(suffix) {
-		add(iface[1], iface[0], kindInterface)
+	for _, iface := range interfaceHosts() {
+		addBoth(iface[1], iface[0], kindInterface)
 	}
 
 	// 回环地址放最后：手机连不上，但能提示「你是用本机地址打开的」
@@ -111,13 +114,21 @@ func (s *Server) connectInfo(r *http.Request) ConnectInfo {
 	return info
 }
 
-// requestURL 用请求的 Host 还原出外部访问地址（对外一律按 HTTPS 处理）。
+// requestURL 用请求的 Host 与连接协议还原外部访问地址。
 func requestURL(r *http.Request) string {
 	host := strings.TrimSpace(r.Host)
 	if host == "" {
 		return ""
 	}
+	if isPlain(r) {
+		return "http://" + host
+	}
 	return "https://" + host
+}
+
+// trimScheme 去掉 http:// 或 https:// 前缀。
+func trimScheme(url string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(url, "https://"), "http://")
 }
 
 // isLoopbackHost 判断 Host（可带端口）是否指向本机。
@@ -135,8 +146,8 @@ func isLoopbackHost(host string) bool {
 	return false
 }
 
-// interfaceURLs 返回各网卡上的可用地址（[标签, URL]），跳过回环与链路本地地址。
-func interfaceURLs(suffix string) [][2]string {
+// interfaceHosts 返回各网卡上的可用主机串（[标签, host]），跳过回环与链路本地地址。
+func interfaceHosts() [][2]string {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil
@@ -163,7 +174,7 @@ func interfaceURLs(suffix string) [][2]string {
 			if ip.To4() == nil {
 				host = "[" + host + "]"
 			}
-			out = append(out, [2]string{"网卡 " + ifi.Name, "https://" + host + suffix})
+			out = append(out, [2]string{"网卡 " + ifi.Name, host})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i][1] < out[j][1] })

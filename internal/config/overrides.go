@@ -11,6 +11,7 @@ import (
 // Overrides 是网页保存的稀疏覆盖值（未设置的字段为 nil）。
 type Overrides struct {
 	Listen          *string `json:"listen,omitempty"`
+	HTTPListen      *string `json:"http_listen,omitempty"`
 	DataDir         *string `json:"data_dir,omitempty"`
 	TLS             *TLS    `json:"tls,omitempty"`
 	MaxFileSizeMB   *int64  `json:"max_file_size_mb,omitempty"`
@@ -58,7 +59,7 @@ func loadOverrides(path string) (Overrides, error) {
 }
 
 func (o Overrides) empty() bool {
-	return o.Listen == nil && o.DataDir == nil && o.TLS == nil &&
+	return o.Listen == nil && o.HTTPListen == nil && o.DataDir == nil && o.TLS == nil &&
 		o.MaxFileSizeMB == nil && o.MaxItemSizeMB == nil && o.MinFreeDiskMB == nil &&
 		o.MaxFilesPerItem == nil && o.MaxTextBytes == nil && o.SessionTTLHours == nil &&
 		o.MDNS == nil && o.Update == nil
@@ -69,6 +70,10 @@ func (o Overrides) apply(c *Config, origins map[string]string) {
 	if o.Listen != nil {
 		c.Listen = *o.Listen
 		mark("listen")
+	}
+	if o.HTTPListen != nil {
+		c.HTTPListen = *o.HTTPListen
+		mark("http_listen")
 	}
 	if o.DataDir != nil {
 		c.DataDir = *o.DataDir
@@ -125,6 +130,10 @@ func diff(c, baseline Config) Overrides {
 	if c.Listen != baseline.Listen {
 		v := c.Listen
 		o.Listen = &v
+	}
+	if c.HTTPListen != baseline.HTTPListen {
+		v := c.HTTPListen
+		o.HTTPListen = &v
 	}
 	if c.DataDir != baseline.DataDir {
 		v := c.DataDir

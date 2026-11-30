@@ -212,3 +212,37 @@ func TestConnectInfoUsesHostAddrs(t *testing.T) {
 		t.Fatalf("缺少宿主提供的 192.168.1.23: %s", body)
 	}
 }
+
+func TestConnectInfoPlainHTTP(t *testing.T) {
+	e := newEnvWith(t, func(o *httpapi.Options) {
+		o.PlainHTTP = func() (int, string) { return 10726, "" }
+	})
+	e.loginAdmin(t)
+
+	resp, body := e.do(t, e.newJSONReq(t, http.MethodGet, "/api/connect", nil))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("应 200，得到 %d %s", resp.StatusCode, body)
+	}
+	var info httpapi.ConnectInfo
+	if err := json.Unmarshal(body, &info); err != nil {
+		t.Fatalf("解析失败: %v", err)
+	}
+	var plain []string
+	for _, u := range info.URLs {
+		if strings.HasPrefix(u.URL, "http://") {
+			plain = append(plain, u.URL)
+			if !strings.Contains(u.Label, "明文") {
+				t.Fatalf("明文地址的标签应注明明文: %+v", u)
+			}
+		}
+	}
+	if len(plain) == 0 {
+		t.Fatalf("应列出明文地址: %+v", info.URLs)
+	}
+	if !strings.HasSuffix(plain[0], ":10726") {
+		t.Fatalf("明文地址应带明文端口: %v", plain)
+	}
+	if !strings.HasPrefix(info.Preferred, "https://") {
+		t.Fatalf("首选地址仍应是 https: %q", info.Preferred)
+	}
+}

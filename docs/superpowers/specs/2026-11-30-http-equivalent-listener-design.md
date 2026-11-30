@@ -66,19 +66,15 @@
 
 ## 5. scheme 感知
 
-明文 listener 外面包一层 `http.Handler`：
+不用 context 标记，直接按连接判断：
 
 ```go
-// 仅 HTTP listener 使用
-func withPlainScheme(h http.Handler) http.Handler {
-    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-        h.ServeHTTP(w, r.WithContext(httpapi.WithScheme(r.Context(), "http")))
-    })
-}
+// 明文 listener 上 r.TLS == nil；HTTPS listener 上非 nil。
+func isPlain(r *http.Request) bool { return r.TLS == nil }
 ```
 
-- `httpapi.Scheme(ctx)`：默认 `"https"`；HTTP 包装层置 `"http"`。
-- 若请求来自代理（`X-Forwarded-Proto`）**不参与判断**：本设计的明文端口是直连语义，避免被伪造头影响 Cookie 安全属性。
+- 不读 `X-Forwarded-Proto`：明文端口是直连语义，避免被伪造头影响 Cookie 安全属性。
+- 已知取舍：把明文端口放在 TLS 终止代理后面时，服务端会当成明文（Cookie 非 `Secure`，功能正常、安全性弱一档）。
 
 用 scheme 影响的两处：Cookie（§6）与地址生成（§7）。
 
@@ -118,7 +114,7 @@ type Info struct {
 - HTTPS 地址集保持现状（`127.0.0.1` 最前，网卡 IP，跳过链路本地）。
 - 启用明文端口时，用同一批 host 生成 `http://<host>:<httpPort>`，端口取 `http_listen` 实际端口；端口 80 时省略。
 - 启动日志（`cmd/lanbox/main.go`）：https 行保持原样，下面加一行 `http://…（明文，慎用）`。
-- 状态页：`/api/status`（管理员）增加 `http_addrs` 与 `http_listen_error` 两个字段，前端在「监听地址」下补一行明文地址；`http_listen_error` 非空时用 warn 样式显示。
+- 状态页：`GET /api/stats` 的管理员段增加 `http_listen`（配置值）、`http_port`（实际端口，0 表示未启用）、`http_listen_error`（绑定/运行错误）；前端在「监听地址」下补一行。
 - 扫码连接页（`internal/httpapi/connect.go`）：
   - `requestURL(r)` 改为按当前请求 scheme 还原，不再硬编码 `https://`；
   - 启用明文时，同一批地址各生成两条 `ConnectURL`，label 追加「（明文）」，`Kind` 复用现有取值；

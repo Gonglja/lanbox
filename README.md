@@ -4,6 +4,7 @@
 
 - 单个静态二进制，**服务端与 CLI 零第三方依赖**（`go.sum` 里的依赖只用于 Windows 客户端），无需 Docker、数据库、Node
 - HTTPS 单端口，未配置证书时自动生成自签证书
+- **可选明文 HTTP 端口**（`http_listen`，默认关闭）：与 HTTPS 端口功能等价，共享同一套接口与数据；明文端口用独立会话 Cookie（HTTPS 用 `__Host-sid`，明文用 `sid`），两侧各登录一次
 - 每条内容标注**发布者与来源 IP**
 - 附件流式落盘（内存占用与文件大小无关），支持 Range 断点下载
 - 附件保留上传时的相对路径（目录上传/下载），`GET /api/items/<ID>/zip` 可一键打包（不压缩、不支持断点续传）
@@ -33,6 +34,19 @@ make build          # 等价于 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w
 # 3. 首次启动会打印 admin 的随机密码，请立即保存
 #    然后浏览器打开 https://<小主机IP>:10725
 ```
+
+### 明文 HTTP 端口（可选）
+
+默认只开 HTTPS。要在信任的内网里免掉证书信任，可在 `config.json` 或网页「设置 → 网络与证书」填：
+
+```json
+{ "http_listen": ":10726" }
+```
+
+- 留空即关闭；不能与 `listen` 同端口；改后需重启（也可用环境变量 `LANBOX_HTTP_LISTEN`）。
+- 发布、下载、预览、SSE、管理操作在明文端口上同样开放，界面上会提示「当前为明文连接」。
+- 明文端口用独立的会话 Cookie 名，和 HTTPS 会话互相隔离；升级到含此功能的版本后需重新登录一次。
+- mDNS 会在 TXT 里附 `http=<端口>`，`lanbox-cli discover` 与 Windows 客户端会同时列出两条地址。
 
 ## 命令行客户端 lanbox-cli
 

@@ -40,7 +40,7 @@ func TestLoopbackLogin(t *testing.T) {
 			t.Fatalf("Location 应是 /，得到 %q", loc)
 		}
 		if !strings.Contains(w.Header().Get("Set-Cookie"), "sid=") {
-			t.Fatalf("应下发 sid cookie: %v", w.Header())
+			t.Fatalf("应下发 sid cookie（处理器直调无 TLS）: %v", w.Header())
 		}
 		if got := w.Header().Get("Cache-Control"); got != "no-store" {
 			t.Fatalf("Cache-Control 应是 no-store，得到 %q", got)
