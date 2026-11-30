@@ -338,6 +338,7 @@ function renderFound() {
     <li data-i="${i}">
       <span class="name">${esc(f.instance)}</span>
       <span class="url">${esc(f.url || f.host || '')}</span>
+      ${f.plain_url ? `<span class="fp">${esc(f.plain_url)}</span>` : ''}
       <span class="fp">${esc((f.fp || '').slice(0, 16))}</span>
     </li>`).join('');
   ul.querySelectorAll('li').forEach((li) => {

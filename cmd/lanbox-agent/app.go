@@ -70,6 +70,7 @@ type Found struct {
 	Instance string   `json:"instance"`
 	Host     string   `json:"host"`
 	URL      string   `json:"url"`
+	PlainURL string   `json:"plain_url"`
 	Addrs    []string `json:"addrs"`
 	FP       string   `json:"fp"`
 	Version  string   `json:"version"`
@@ -518,6 +519,7 @@ func (a *App) Discover() ([]Found, error) {
 			Instance: s.Instance,
 			Host:     s.Host,
 			URL:      pickURL(s),
+			PlainURL: pickPlainURL(s),
 			Addrs:    addrs,
 			FP:       s.TXT["fp"],
 			Version:  s.TXT["v"],
@@ -778,6 +780,36 @@ func pickURL(s mdns.Service) string {
 		return formatURL(s.Host, s.Port)
 	}
 	return ""
+}
+
+// pickPlainURL 拼出发现到的明文 HTTP 地址；未通告明文端口时返回空。
+func pickPlainURL(s mdns.Service) string {
+	if s.HTTPPort <= 0 {
+		return ""
+	}
+	host := pickHostURL(s)
+	if host == "" {
+		return ""
+	}
+	return "http://" + host + ":" + strconv.Itoa(s.HTTPPort)
+}
+
+// pickHostURL 选一个不带协议的主机串（IPv6 保留方括号）。
+func pickHostURL(s mdns.Service) string {
+	for _, ip := range s.Addrs {
+		if ip.IsLinkLocalUnicast() {
+			continue
+		}
+		if ip.To4() != nil {
+			return ip.String()
+		}
+	}
+	for _, ip := range s.Addrs {
+		if !ip.IsLinkLocalUnicast() {
+			return "[" + ip.String() + "]"
+		}
+	}
+	return s.Host
 }
 
 func formatURL(host string, port int) string {
