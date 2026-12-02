@@ -35,6 +35,6 @@
 - [x] 4. 逐节确认设计
 - [x] 5. 写 spec 到 docs/superpowers/specs/2026-12-02-windows-server-tray-design.md
 - [x] 6. spec 自检
-- [ ] 7. 用户审阅 spec
-- [ ] 8. 写实现计划
+- [x] 7. 用户审阅 spec
+- [x] 8. 写实现计划
 - [ ] 9. 执行实现

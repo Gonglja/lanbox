@@ -101,8 +101,8 @@ func (w *Writer) Close() error
 跨平台共享的接口（在 `main.go` 里调用，实现按平台分文件）：
 
 ```go
-// 日志：返回 logger 与关闭函数。
-func setupServerLog() (*log.Logger, func())
+// 日志：返回 logger、日志文件路径（非 Windows 为空）与关闭函数。
+func setupServerLog() (*log.Logger, string, func())
 
 // 首次密码 / 重置密码：console 打印（非 Windows）或写文件 + 消息框（Windows），
 // 返回密码文件路径（非 Windows 为空）。
@@ -110,6 +110,9 @@ func reportPassword(title, pw string) (passwordFile string, err error)
 
 // 单次命令结果：Windows 弹消息框，其它平台打到 stdout。
 func reportInfo(title, msg string)
+
+// 密码文件位置（非 Windows 为空）。
+func initialPasswordPath() (string, error)
 
 // 单实例：若本机同端口已有 lanbox 在跑，打开浏览器并返回 true。
 func alreadyRunning(cfgPath string) bool
