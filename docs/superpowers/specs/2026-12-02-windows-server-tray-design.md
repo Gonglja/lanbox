@@ -281,7 +281,8 @@ GET https://127.0.0.1:<port>/api/healthz   （700ms 超时，跳过证书校验�
 
 ### 6.4 单次命令（`-version` / `-reset-admin-password` / `-rollback`）
 
-GUI 子系统下 cmd 不会接管控制台，这些命令的 stdout 会静默丢失，必须换出口：
+GUI 子系统下 cmd 不会接管控制台，双击时 stdout 会静默丢失。实现上先看 stdout 是否可用
+（控制台构建、管道、重定向都算），可用就照常打印，不可用才换消息框：
 
 | 命令 | Windows 行为 | 非 Windows |
 |---|---|---|

@@ -23,6 +23,8 @@ var (
 	procOpenClipboard                 = user32.NewProc("OpenClipboard")
 	procCloseClipboard                = user32.NewProc("CloseClipboard")
 	procGetClipboardData              = user32.NewProc("GetClipboardData")
+	procSetClipboardData              = user32.NewProc("SetClipboardData")
+	procEmptyClipboard                = user32.NewProc("EmptyClipboard")
 	procIsClipboardFormatAvailable    = user32.NewProc("IsClipboardFormatAvailable")
 	procRegisterClipboardFormatW      = user32.NewProc("RegisterClipboardFormatW")
 	procAddClipboardFormatListener    = user32.NewProc("AddClipboardFormatListener")
@@ -43,6 +45,8 @@ var (
 	procGlobalLock                 = kernel32.NewProc("GlobalLock")
 	procGlobalUnlock               = kernel32.NewProc("GlobalUnlock")
 	procGlobalSize                 = kernel32.NewProc("GlobalSize")
+	procGlobalAlloc                = kernel32.NewProc("GlobalAlloc")
+	procGlobalFree                 = kernel32.NewProc("GlobalFree")
 	procGetModuleHandleW           = kernel32.NewProc("GetModuleHandleW")
 	procOpenProcess                = kernel32.NewProc("OpenProcess")
 	procCloseHandle                = kernel32.NewProc("CloseHandle")
@@ -67,7 +71,9 @@ const (
 	cfText        = 1
 	cfDIB         = 8
 	cfUnicodeText = 13
-	cfHDrop       = 15
+
+	gmemMoveable = 0x0002
+	cfHDrop      = 15
 
 	wmDestroy         = 0x0002
 	wmClose           = 0x0010

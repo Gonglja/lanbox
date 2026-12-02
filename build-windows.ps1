@@ -35,7 +35,7 @@ if ($Version -eq "dev") {
 $ldflags = "-s -w -X main.version=$Version"
 $arches = if ($Arch -eq "all") { @("amd64", "arm64") } else { @($Arch) }
 $targets = @(
-  @{ Name = "lanbox"; Pkg = "./cmd/lanbox"; Tags = ""; LdFlags = $ldflags },
+  @{ Name = "lanbox"; Pkg = "./cmd/lanbox"; Tags = ""; LdFlags = "$ldflags -H=windowsgui" },
   @{ Name = "lanbox-cli"; Pkg = "./cmd/lanbox-cli"; Tags = ""; LdFlags = $ldflags }
 )
 if (-not $NoAgent) {

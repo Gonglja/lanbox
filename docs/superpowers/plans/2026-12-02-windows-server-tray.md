@@ -284,12 +284,12 @@ func drawBadge(buf *image.RGBA, n int, status Status) {
 			dx, dy := float64(x)+0.5-cx, float64(y)+0.5-cy
 			d := math.Hypot(dx, dy)
 			switch {
-			case d <= r+2*ring:
-				buf.SetRGBA(x, y, dark)
-			case d <= r+ring:
-				buf.SetRGBA(x, y, light)
 			case d <= r:
 				buf.SetRGBA(x, y, dot)
+			case d <= r+ring:
+				buf.SetRGBA(x, y, light)
+			case d <= r+2*ring:
+				buf.SetRGBA(x, y, dark)
 			}
 		}
 	}
@@ -463,7 +463,7 @@ func TestWriteAppends(t *testing.T) {
 
 func TestRotateKeepsOneBackup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.log")
-	w, err := Open(path, 20)
+	w, err := Open(path, 15)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1215,7 +1215,11 @@ func reportPassword(title, pw string) (string, error) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		return "", err
 	}
-	messageBox(title, fmt.Sprintf("用户名: admin\n密  码: %s\n\n已保存到:\n%s", pw, path), mbOK|mbIconInfo|mbTopmost)
+	if hasConsole() {
+		printPasswordBox(title, pw)
+	} else {
+		messageBox(title, fmt.Sprintf("用户名: admin\n密  码: %s\n\n已保存到:\n%s", pw, path), mbOK|mbIconInfo|mbTopmost)
+	}
 	return path, nil
 }
 ```
@@ -1294,9 +1298,24 @@ const (
 )
 
 var (
-	user32          = syscall.NewLazyDLL("user32.dll")
-	procMessageBoxW = user32.NewProc("MessageBoxW")
+	user32           = syscall.NewLazyDLL("user32.dll")
+	kernel32         = syscall.NewLazyDLL("kernel32.dll")
+	procMessageBoxW  = user32.NewProc("MessageBoxW")
+	procGetStdHandle = kernel32.NewProc("GetStdHandle")
+	procGetFileType  = kernel32.NewProc("GetFileType")
 )
+
+// hasConsole 判断 stdout 是否可用（控制台、管道或重定向都算）。
+// GUI 子系统双击启动时没有 stdout，此时用消息框。
+func hasConsole() bool {
+	const stdOutputHandle = ^uintptr(10) // -11
+	h, _, _ := procGetStdHandle.Call(stdOutputHandle)
+	if h == 0 || h == ^uintptr(0) {
+		return false
+	}
+	t, _, _ := procGetFileType.Call(h)
+	return t != 0 // 0 = FILE_TYPE_UNKNOWN
+}
 
 // alreadyRunning 探测同一配置下是否已有 lanbox 在跑；有则打开浏览器并返回 true。
 func alreadyRunning(cfgPath string) bool {
@@ -1376,14 +1395,22 @@ func messageBox(title, text string, flags uint32) {
 		uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), uintptr(flags))
 }
 
-// reportInfo 用消息框展示单次命令结果（GUI 子系统下 stdout 不可见）。
+// reportInfo 有 stdout 时打印，否则用消息框（GUI 子系统下 stdout 不可见）。
 func reportInfo(title, msg string) {
+	if hasConsole() {
+		fmt.Fprintln(os.Stdout, msg)
+		return
+	}
 	messageBox(title, msg, mbOK|mbIconInfo|mbTopmost)
 }
 
-// reportFatal 弹错误框并附上日志位置。
+// reportFatal 有 stdout 时打 stderr，否则弹错误框并附上日志位置。
 func reportFatal(msg string) {
-	messageBox("lanbox 启动失败", msg+"\n\n日志: %AppData%\lanbox\server.log", mbOK|mbIconError|mbTopmost)
+	if hasConsole() {
+		fmt.Fprintf(os.Stderr, "lanbox 启动失败: %s\n", msg)
+		return
+	}
+	messageBox("lanbox 启动失败", msg+"\n\n日志: %AppData%\\lanbox\\server.log", mbOK|mbIconError|mbTopmost)
 }
 ```
 

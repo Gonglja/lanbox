@@ -197,19 +197,8 @@ func Read() (agent.Clip, error) {
 }
 
 func readLocked() (agent.Clip, error) {
-	var lastErr error
-	for i := 0; i < 5; i++ {
-		ok, _, err := procOpenClipboard.Call(0)
-		if ok != 0 {
-			lastErr = nil
-			break
-		}
-		lastErr = errSys("打开剪贴板", err)
-		// 剪贴板被别的进程占用时短暂等待后重试。
-		time.Sleep(20 * time.Millisecond)
-	}
-	if lastErr != nil {
-		return agent.Clip{}, lastErr
+	if err := openClipboard(); err != nil {
+		return agent.Clip{}, err
 	}
 	defer procCloseClipboard.Call()
 
@@ -315,4 +304,56 @@ func foregroundApp() string {
 		}
 	}
 	return full
+}
+
+// openClipboard 打开剪贴板；被别的进程占用时短暂重试。
+func openClipboard() error {
+	var lastErr error
+	for i := 0; i < 5; i++ {
+		ok, _, err := procOpenClipboard.Call(0)
+		if ok != 0 {
+			return nil
+		}
+		lastErr = errSys("打开剪贴板", err)
+		time.Sleep(20 * time.Millisecond)
+	}
+	return lastErr
+}
+
+// WriteText 把纯文本放进剪贴板（CF_UNICODETEXT）。成功后剪贴板由系统持有。
+func WriteText(text string) error {
+	utf16, err := syscall.UTF16FromString(text)
+	if err != nil {
+		return err
+	}
+	size := uintptr(len(utf16) * 2)
+
+	h, _, allocErr := procGlobalAlloc.Call(gmemMoveable, size)
+	if h == 0 {
+		return errSys("分配剪贴板内存", allocErr)
+	}
+	ptr, _, lockErr := procGlobalLock.Call(h)
+	if ptr == 0 {
+		procGlobalFree.Call(h)
+		return errSys("锁定剪贴板内存", lockErr)
+	}
+	dst := unsafe.Slice((*uint16)(ptrFromUintptr(ptr)), len(utf16))
+	copy(dst, utf16)
+	procGlobalUnlock.Call(h)
+
+	if err := openClipboard(); err != nil {
+		procGlobalFree.Call(h)
+		return err
+	}
+	defer procCloseClipboard.Call()
+
+	if ok, _, err := procEmptyClipboard.Call(); ok == 0 {
+		procGlobalFree.Call(h)
+		return errSys("清空剪贴板", err)
+	}
+	if r, _, err := procSetClipboardData.Call(cfUnicodeText, h); r == 0 {
+		procGlobalFree.Call(h)
+		return errSys("写入剪贴板", err)
+	}
+	return nil
 }

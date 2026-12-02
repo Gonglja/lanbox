@@ -40,17 +40,17 @@ import (
 	"flag"
 	"fmt"
 	"image"
-	"image/color"
 	"image/png"
 	"io"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"lanbox/internal/trayicon"
 )
 
 // appName 是 fpk 里的应用标识；目录、用户组和入口 ID 都以它为前缀。
@@ -606,7 +606,7 @@ func generateIcons(dir string) error {
 		{"ICON_256.PNG", "icon_256.png", 256},
 	}
 	for _, p := range pairs {
-		img := renderIcon(p.size)
+		img := trayicon.Render(p.size, trayicon.None)
 		if err := writePNG(filepath.Join(dir, p.pkgName), img); err != nil {
 			return err
 		}
@@ -628,80 +628,4 @@ func writePNG(path string, img image.Image) error {
 		return err
 	}
 	return f.Close()
-}
-
-func renderIcon(size int) image.Image {
-	const ss = 4
-	n := size * ss
-	buf := image.NewRGBA(image.Rect(0, 0, n, n))
-
-	// 圆角方块：留 4% 外边距，圆角半径 23%。
-	inset := float64(n) * 0.04
-	radius := float64(n) * 0.23
-	x0, y0, x1, y1 := inset, inset, float64(n)-inset, float64(n)-inset
-	top := color.RGBA{0x22, 0x22, 0x22, 0xff}
-	bottom := color.RGBA{0x0c, 0x0c, 0x0c, 0xff}
-	fg := color.RGBA{0xf7, 0xf7, 0xf7, 0xff}
-
-	// 两条横线：比例照搬 favicon.svg（32 视图里的 9→23 / 9→18、y 12.5 / 19.5、粗 2.4）。
-	bars := [][4]float64{
-		{0.281, 0.352, 0.719, 0.427},
-		{0.281, 0.573, 0.562, 0.648},
-	}
-
-	for y := 0; y < n; y++ {
-		for x := 0; x < n; x++ {
-			fx, fy := float64(x)+0.5, float64(y)+0.5
-			if !insideRounded(fx, fy, x0, y0, x1, y1, radius) {
-				continue
-			}
-			c := blend(top, bottom, float64(y)/float64(n-1))
-			for _, b := range bars {
-				if insideRounded(fx, fy, b[0]*float64(n), b[1]*float64(n), b[2]*float64(n), b[3]*float64(n), (b[3]-b[1])*float64(n)/2) {
-					c = fg
-					break
-				}
-			}
-			buf.SetRGBA(x, y, c)
-		}
-	}
-
-	// 盒式降采样。
-	dst := image.NewRGBA(image.Rect(0, 0, size, size))
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			var r, g, b, a uint32
-			for dy := 0; dy < ss; dy++ {
-				for dx := 0; dx < ss; dx++ {
-					c := buf.RGBAAt(x*ss+dx, y*ss+dy)
-					r += uint32(c.R)
-					g += uint32(c.G)
-					b += uint32(c.B)
-					a += uint32(c.A)
-				}
-			}
-			dst.SetRGBA(x, y, color.RGBA{
-				R: uint8(r / (ss * ss)),
-				G: uint8(g / (ss * ss)),
-				B: uint8(b / (ss * ss)),
-				A: uint8(a / (ss * ss)),
-			})
-		}
-	}
-	return dst
-}
-
-func insideRounded(x, y, x0, y0, x1, y1, r float64) bool {
-	if x < x0 || x > x1 || y < y0 || y > y1 {
-		return false
-	}
-	cx := math.Min(math.Max(x, x0+r), x1-r)
-	cy := math.Min(math.Max(y, y0+r), y1-r)
-	dx, dy := x-cx, y-cy
-	return dx*dx+dy*dy <= r*r
-}
-
-func blend(a, b color.RGBA, t float64) color.RGBA {
-	lerp := func(x, y uint8) uint8 { return uint8(float64(x) + (float64(y)-float64(x))*t) }
-	return color.RGBA{R: lerp(a.R, b.R), G: lerp(a.G, b.G), B: lerp(a.B, b.B), A: 0xff}
 }

@@ -7,12 +7,12 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"sync"
 	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows/registry"
 
+	"lanbox/internal/logfile"
 	"lanbox/internal/session"
 )
 
@@ -78,55 +78,10 @@ func setupLog() (*log.Logger, func()) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return log.New(os.Stderr, "", log.LstdFlags), func() {}
 	}
-	w := &rotateWriter{path: filepath.Join(dir, "agent.log"), max: logMaxBytes}
+	w, err := logfile.Open(filepath.Join(dir, "agent.log"), logMaxBytes)
+	if err != nil {
+		return log.New(os.Stderr, "", log.LstdFlags), func() {}
+	}
 	logger := log.New(w, "", log.LstdFlags|log.Lmsgprefix)
-	return logger, func() { w.Close() }
-}
-
-// rotateWriter 是带大小轮转的日志写入器。
-type rotateWriter struct {
-	mu   sync.Mutex
-	path string
-	max  int64
-	f    *os.File
-	size int64
-}
-
-func (w *rotateWriter) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.f == nil {
-		f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-		if err != nil {
-			return 0, err
-		}
-		w.f = f
-		if st, err := f.Stat(); err == nil {
-			w.size = st.Size()
-		}
-	}
-	if w.size+int64(len(p)) > w.max {
-		w.f.Close()
-		w.f = nil
-		_ = os.Remove(w.path + ".1")
-		_ = os.Rename(w.path, w.path+".1")
-		f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-		if err != nil {
-			return 0, err
-		}
-		w.f = f
-		w.size = 0
-	}
-	n, err := w.f.Write(p)
-	w.size += int64(n)
-	return n, err
-}
-
-func (w *rotateWriter) Close() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.f != nil {
-		w.f.Close()
-		w.f = nil
-	}
+	return logger, func() { _ = w.Close() }
 }

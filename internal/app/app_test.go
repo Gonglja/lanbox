@@ -14,6 +14,7 @@ import (
 	"testing/fstest"
 
 	"lanbox/internal/config"
+	"lanbox/internal/store"
 )
 
 // newTestApp 在临时目录里装配一个只监听回环的实例。
@@ -32,6 +33,7 @@ func newTestApp(t *testing.T, cfgJSON string) *App {
 		CfgPath: cfgPath,
 		Web:     web,
 		Version: "test",
+		LogPath: filepath.Join(dir, "server.log"),
 		Log:     log.New(io.Discard, "", 0),
 		Locked: map[string]string{
 			"listen":   "127.0.0.1:0",
@@ -327,5 +329,25 @@ func TestPlainHTTPBindFailureKeepsHTTPS(t *testing.T) {
 	}
 	if len(a.Info().Addrs) == 0 {
 		t.Fatal("HTTPS 地址应仍然可用")
+	}
+}
+
+func TestInfoExposesStatsAndPaths(t *testing.T) {
+	a := newTestApp(t, "")
+	if _, err := a.st.Create(store.CreateInput{Text: "hello", CreatedBy: "admin"}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	info := a.Info()
+	if info.StartedAt.IsZero() {
+		t.Fatal("StartedAt 不应为零值")
+	}
+	if info.DataDir == "" {
+		t.Fatal("DataDir 不应为空")
+	}
+	if want := filepath.Join(filepath.Dir(a.opts.CfgPath), "server.log"); info.LogPath != want {
+		t.Fatalf("LogPath = %q, want %q", info.LogPath, want)
+	}
+	if info.Stats.Items != 1 || info.Stats.Todo != 1 {
+		t.Fatalf("Stats = %+v, want Items=1 Todo=1", info.Stats)
 	}
 }

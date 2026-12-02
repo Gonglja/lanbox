@@ -3,22 +3,20 @@
 package main
 
 import (
-	"bytes"
-	"encoding/binary"
 	"fmt"
-	"image"
-	"image/color"
 	"sync"
 
 	"fyne.io/systray"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"lanbox/internal/trayicon"
 )
 
 var (
-	iconGreen  = makeTrayIcon(color.RGBA{R: 34, G: 197, B: 94, A: 255})
-	iconYellow = makeTrayIcon(color.RGBA{R: 234, G: 179, B: 8, A: 255})
-	iconRed    = makeTrayIcon(color.RGBA{R: 239, G: 68, B: 68, A: 255})
+	iconGreen  = trayicon.ICO(trayicon.OK)
+	iconYellow = trayicon.ICO(trayicon.Busy)
+	iconRed    = trayicon.ICO(trayicon.Error)
 )
 
 // tray 是托盘图标与菜单。
@@ -201,67 +199,4 @@ func (a *App) quit() {
 	if a.ctx != nil {
 		wailsruntime.Quit(a.ctx)
 	}
-}
-
-// makeTrayIcon 生成 16×16 的 ICO（实心圆点），避免携带二进制资源。
-func makeTrayIcon(c color.RGBA) []byte {
-	const size = 16
-	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	cx, cy, r := 7.5, 7.5, 6.2
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			dx, dy := float64(x)-cx, float64(y)-cy
-			d := dx*dx + dy*dy
-			switch {
-			case d <= (r-1)*(r-1):
-				img.Set(x, y, c)
-			case d <= r*r:
-				// 边缘做一档抗锯齿
-				img.Set(x, y, color.RGBA{R: c.R, G: c.G, B: c.B, A: 160})
-			}
-		}
-	}
-	xorSize := size * size * 4
-	andSize := ((size + 31) / 32) * 4 * size
-	imageSize := 40 + xorSize + andSize
-
-	var buf bytes.Buffer
-	// ICONDIR
-	binary.Write(&buf, binary.LittleEndian, uint16(0))
-	binary.Write(&buf, binary.LittleEndian, uint16(1))
-	binary.Write(&buf, binary.LittleEndian, uint16(1))
-	// ICONDIRENTRY
-	buf.WriteByte(size)
-	buf.WriteByte(size)
-	buf.WriteByte(0)
-	buf.WriteByte(0)
-	binary.Write(&buf, binary.LittleEndian, uint16(1))
-	binary.Write(&buf, binary.LittleEndian, uint16(32))
-	binary.Write(&buf, binary.LittleEndian, uint32(imageSize))
-	binary.Write(&buf, binary.LittleEndian, uint32(6+16))
-	// BITMAPINFOHEADER（高度写两倍：XOR + AND 蒙版）
-	binary.Write(&buf, binary.LittleEndian, uint32(40))
-	binary.Write(&buf, binary.LittleEndian, int32(size))
-	binary.Write(&buf, binary.LittleEndian, int32(size*2))
-	binary.Write(&buf, binary.LittleEndian, uint16(1))
-	binary.Write(&buf, binary.LittleEndian, uint16(32))
-	binary.Write(&buf, binary.LittleEndian, uint32(0))
-	binary.Write(&buf, binary.LittleEndian, uint32(xorSize))
-	binary.Write(&buf, binary.LittleEndian, int32(0))
-	binary.Write(&buf, binary.LittleEndian, int32(0))
-	binary.Write(&buf, binary.LittleEndian, uint32(0))
-	binary.Write(&buf, binary.LittleEndian, uint32(0))
-	// 像素数据自底向上，BGRA
-	for y := size - 1; y >= 0; y-- {
-		for x := 0; x < size; x++ {
-			r8, g8, b8, a8 := img.At(x, y).RGBA()
-			buf.WriteByte(byte(b8 >> 8))
-			buf.WriteByte(byte(g8 >> 8))
-			buf.WriteByte(byte(r8 >> 8))
-			buf.WriteByte(byte(a8 >> 8))
-		}
-	}
-	// AND 蒙版：全 0 表示按 alpha 显示
-	buf.Write(make([]byte, andSize))
-	return buf.Bytes()
 }
