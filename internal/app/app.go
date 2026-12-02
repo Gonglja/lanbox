@@ -43,6 +43,7 @@ type Options struct {
 	CfgPath            string            // config.json 路径（可以不存在）
 	Web                fs.FS             // 内嵌前端资源（lanbox.WebFS()）
 	Version            string            // 版本号，只用于展示
+	LogPath            string            // 日志文件路径（仅用于展示，可为空）
 	Log                *log.Logger       // 可为 nil：日志只进环形缓冲
 	Locked             map[string]string // App 固定字段，如 listen/data_dir（桌面端留空）
 	AllowLoopbackLogin bool              // 是否启用回环引导登录（只有 Android 打开）
@@ -67,6 +68,10 @@ type Info struct {
 	MDNSHostname  string
 	LoopbackToken string
 	Version       string
+	Stats         store.Stats // 内容/附件统计快照
+	StartedAt     time.Time   // 进程启动时间
+	DataDir       string      // 当前生效的数据目录
+	LogPath       string      // 宿主日志路径（Options.LogPath）
 }
 
 // App 是一个装配好、可 Start/Shutdown 的服务端实例。
@@ -521,6 +526,10 @@ func (a *App) buildInfo() Info {
 			httpAddrs = append(httpAddrs, "http://"+h+httpSuffix)
 		}
 	}
+	var stats store.Stats
+	if a.st != nil {
+		stats = a.st.Stats()
+	}
 	return Info{
 		Listen:        cfg.Listen,
 		Addrs:         addrs,
@@ -532,6 +541,10 @@ func (a *App) buildInfo() Info {
 		MDNSHostname:  cfg.MDNS.Hostname,
 		LoopbackToken: a.loopbackToken,
 		Version:       a.opts.Version,
+		Stats:         stats,
+		StartedAt:     a.startedAt,
+		DataDir:       cfg.DataDir,
+		LogPath:       a.opts.LogPath,
 	}
 }
 
