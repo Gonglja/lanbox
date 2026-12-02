@@ -22,7 +22,8 @@ var version = "dev"
 
 func main() {
 	if err := run(); err != nil {
-		log.Fatalf("lanbox 启动失败: %v", err)
+		reportFatal(err.Error())
+		os.Exit(1)
 	}
 }
 
@@ -34,20 +35,27 @@ func run() error {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("lanbox %s\n", version)
+		reportInfo("lanbox", "lanbox "+version)
 		return nil
 	}
 	if *rollback {
 		return rollbackSelf()
 	}
+	// 重复双击：本机同端口已有 lanbox 就只打开浏览器。
+	if alreadyRunning(*cfgPath) {
+		return nil
+	}
 
-	logger := log.New(os.Stdout, "", log.LstdFlags)
+	logger, logPath, closeLog := setupServerLog()
+	defer closeLog()
+
 	restartCh := make(chan struct{}, 1)
 
 	a, err := app.New(app.Options{
 		CfgPath:      *cfgPath,
 		Web:          lanbox.WebFS(),
 		Version:      version,
+		LogPath:      logPath,
 		EnableUpdate: true,
 		Log:          logger,
 		OnRestart: func() {
@@ -61,23 +69,40 @@ func run() error {
 		return err
 	}
 
+	passwordFile, _ := initialPasswordPath()
+
 	if *resetAdmin {
 		pw, err := a.ResetAdmin()
 		if err != nil {
 			return err
 		}
-		printPasswordBox("admin 密码已重置", pw)
+		if _, err := reportPassword("admin 密码已重置", pw); err != nil {
+			return err
+		}
 		return nil
 	}
 
 	if pw := a.AdminPassword(); pw != "" {
-		printPasswordBox("已创建管理员账号 admin", pw)
+		if p, err := reportPassword("已创建管理员账号 admin", pw); err == nil && p != "" {
+			passwordFile = p
+		}
+	}
+	if passwordFile != "" {
+		if _, err := os.Stat(passwordFile); err != nil {
+			passwordFile = ""
+		}
 	}
 
 	if err := a.Start(); err != nil {
 		return err
 	}
 	printAccessURLs(a.Info(), logger)
+	if a.AdminPassword() != "" {
+		_ = openBrowser(loopbackURL(a.Info()))
+	}
+
+	quit, closeTray := startTray(a, passwordFile)
+	defer closeTray()
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
@@ -88,6 +113,15 @@ func run() error {
 		return err
 	case sig := <-sigCh:
 		logger.Printf("info: 收到信号 %v，开始优雅退出", sig)
+		closeTray()
+		if err := a.Shutdown(); err != nil {
+			return err
+		}
+		logger.Println("info: 已退出")
+		return nil
+	case <-quit:
+		logger.Println("info: 收到托盘退出请求，开始优雅退出")
+		closeTray()
 		if err := a.Shutdown(); err != nil {
 			return err
 		}
@@ -96,6 +130,7 @@ func run() error {
 	case <-restartCh:
 		logger.Println("info: 收到网页重启请求，正在重新加载进程")
 		time.Sleep(300 * time.Millisecond) // 让 202 响应先写回浏览器
+		closeTray()
 		_ = a.Shutdown()
 		if err := restartProcess(); err != nil {
 			logger.Printf("error: 自重启失败: %v", err)
@@ -149,6 +184,6 @@ func rollbackSelf() error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("已回滚到上一版本（有问题的那个留在 %s）。请重新启动 lanbox。\n", failed)
+	reportInfo("lanbox 回滚", fmt.Sprintf("已回滚到上一版本（有问题的那个留在 %s）。请重新启动 lanbox。", failed))
 	return nil
 }
