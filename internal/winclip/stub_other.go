@@ -42,3 +42,6 @@ func PickFiles(title string) ([]string, error) { return nil, errUnsupported }
 
 // PickFolder 恒返回不支持。
 func PickFolder(title string) (string, error) { return "", errUnsupported }
+
+// WriteText 恒返回不支持。
+func WriteText(string) error { return errUnsupported }
