@@ -24,3 +24,17 @@
 - [x] 6. 写实现计划 docs/superpowers/plans/2026-11-27-auto-update.md
 - [x] 7. 执行实现（internal/updater → config → app → httpapi → cli → web → agent）
 - [x] 8. README / TODO / make check
+
+# TODO: Windows 服务端托盘图标
+
+## Brainstorming checklist
+
+- [x] 1. 探索项目上下文（cmd/lanbox、cmd/lanbox-agent/tray.go、internal/app、Makefile）
+- [x] 2. 澄清问题（作用对象、控制台窗口、菜单项、自启、日志）
+- [x] 3. 提出方案与取舍
+- [x] 4. 逐节确认设计
+- [x] 5. 写 spec 到 docs/superpowers/specs/2026-12-02-windows-server-tray-design.md
+- [x] 6. spec 自检
+- [ ] 7. 用户审阅 spec
+- [ ] 8. 写实现计划
+- [ ] 9. 执行实现
