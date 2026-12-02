@@ -463,7 +463,7 @@ func TestWriteAppends(t *testing.T) {
 
 func TestRotateKeepsOneBackup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.log")
-	w, err := Open(path, 20)
+	w, err := Open(path, 15)
 	if err != nil {
 		t.Fatal(err)
 	}
