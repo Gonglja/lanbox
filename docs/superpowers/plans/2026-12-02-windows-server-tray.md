@@ -284,12 +284,12 @@ func drawBadge(buf *image.RGBA, n int, status Status) {
 			dx, dy := float64(x)+0.5-cx, float64(y)+0.5-cy
 			d := math.Hypot(dx, dy)
 			switch {
-			case d <= r+2*ring:
-				buf.SetRGBA(x, y, dark)
-			case d <= r+ring:
-				buf.SetRGBA(x, y, light)
 			case d <= r:
 				buf.SetRGBA(x, y, dot)
+			case d <= r+ring:
+				buf.SetRGBA(x, y, light)
+			case d <= r+2*ring:
+				buf.SetRGBA(x, y, dark)
 			}
 		}
 	}
