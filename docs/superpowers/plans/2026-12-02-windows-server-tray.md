@@ -1218,11 +1218,7 @@ func reportPassword(title, pw string) (string, error) {
 	if hasConsole() {
 		printPasswordBox(title, pw)
 	} else {
-		messageBox(title, fmt.Sprintf("用户名: admin
-密  码: %s
-
-已保存到:
-%s", pw, path), mbOK|mbIconInfo|mbTopmost)
+		messageBox(title, fmt.Sprintf("用户名: admin\n密  码: %s\n\n已保存到:\n%s", pw, path), mbOK|mbIconInfo|mbTopmost)
 	}
 	return path, nil
 }
@@ -1411,13 +1407,10 @@ func reportInfo(title, msg string) {
 // reportFatal 有 stdout 时打 stderr，否则弹错误框并附上日志位置。
 func reportFatal(msg string) {
 	if hasConsole() {
-		fmt.Fprintf(os.Stderr, "lanbox 启动失败: %s
-", msg)
+		fmt.Fprintf(os.Stderr, "lanbox 启动失败: %s\n", msg)
 		return
 	}
-	messageBox("lanbox 启动失败", msg+"
-
-日志: %AppData%\lanbox\server.log", mbOK|mbIconError|mbTopmost)
+	messageBox("lanbox 启动失败", msg+"\n\n日志: %AppData%\\lanbox\\server.log", mbOK|mbIconError|mbTopmost)
 }
 ```
 
