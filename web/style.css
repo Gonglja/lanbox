@@ -2445,7 +2445,7 @@ body.admin-open #btn-account {
 @media (max-width: 720px) {
   /* 触控：iOS 44 / Android 48 的底线，桌面不受影响 */
   :root {
-    --control-sm: 34px;
+    --control-sm: 36px;
     --control-md: 40px;
     --icon-md: 20px;
   }
@@ -2516,6 +2516,16 @@ body.admin-open #btn-account {
   }
   .segmented-block > button {
     height: 40px;
+  }
+  /* 这三处写死了 26/32/34px，特异性比通用令牌高，必须单独覆盖 */
+  .drawer > .segmented > button {
+    height: 40px;
+  }
+  .menu-sub > button {
+    height: 40px;
+  }
+  .users .user-acts .btn {
+    height: 36px;
   }
   .files li {
     padding: 8px 8px 8px 10px;
