@@ -748,6 +748,25 @@ input[type='checkbox'] {
   font-variant-numeric: tabular-nums;
 }
 
+/* 移动端：nowrap 内容（附件名、大小、操作按钮、代码行）会把 grid 的隐式 auto 轨道
+   撑破，浏览器随即扩宽布局视口并整页缩放。显式给轨道 0 下限即可避免。 */
+.column,
+.memos,
+.files {
+  grid-template-columns: minmax(0, 1fr);
+}
+.column > *,
+.memos > *,
+.files > * {
+  min-width: 0;
+}
+
+/* 兜底：万一再有 nowrap 内容撑破页面，不要整页横滚。
+   用 clip 而不是 hidden —— hidden 会把 html 变成滚动容器，破坏 .main-head 的 sticky。 */
+html {
+  overflow-x: clip;
+}
+
 /* ---------- 应用骨架 ---------- */
 
 .app {
