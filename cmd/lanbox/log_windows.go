@@ -21,11 +21,13 @@ func setupServerLog() (*log.Logger, string, func()) {
 		err = os.MkdirAll(dir, 0o700)
 	}
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "warn: 日志目录不可用: %v\n", err)
 		return log.New(os.Stderr, "", log.LstdFlags), "", func() {}
 	}
 	path := filepath.Join(dir, "server.log")
 	w, err := logfile.Open(path, serverLogMaxBytes)
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "warn: 日志文件不可用: %v\n", err)
 		return log.New(os.Stderr, "", log.LstdFlags), "", func() {}
 	}
 	return log.New(w, "", log.LstdFlags), path, func() { _ = w.Close() }
