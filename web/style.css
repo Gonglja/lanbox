@@ -2443,6 +2443,12 @@ body.admin-open #btn-account {
 }
 
 @media (max-width: 720px) {
+  /* 触控：iOS 44 / Android 48 的底线，桌面不受影响 */
+  :root {
+    --control-sm: 34px;
+    --control-md: 40px;
+    --icon-md: 20px;
+  }
   .app {
     display: block;
   }
@@ -2450,8 +2456,9 @@ body.admin-open #btn-account {
     margin-left: 0;
   }
   .main-head {
-    padding: 0 var(--space-3);
-    height: 52px;
+    height: auto;
+    min-height: 56px;
+    padding: var(--safe-t) var(--space-3) 0;
   }
   .main-body {
     padding: var(--space-3) max(var(--space-3), var(--safe-r))
@@ -2497,6 +2504,57 @@ body.admin-open #btn-account {
     border-radius: 0;
     background: transparent;
     box-shadow: none;
+  }
+  .nav-row {
+    height: 44px;
+  }
+  .menu-row {
+    min-height: 44px;
+  }
+  .segmented > button {
+    height: 36px;
+  }
+  .segmented-block > button {
+    height: 40px;
+  }
+  .files li {
+    padding: 8px 8px 8px 10px;
+  }
+  .files .fact .btn {
+    width: 36px;
+    height: 36px;
+  }
+  .memo-foot .btn {
+    height: 36px;
+  }
+  .lb-btn {
+    height: 40px;
+    padding: 0 14px;
+  }
+  .zip-btn {
+    height: 36px;
+  }
+  .field-toggle {
+    width: 36px;
+    height: 36px;
+  }
+  .field-control input {
+    padding-right: 48px;
+  }
+  .check {
+    min-height: 44px;
+  }
+  input[type='checkbox'],
+  .settings-input input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
+  }
+  .dialog-actions .btn {
+    min-height: 44px;
+  }
+  .composer-bar {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
   }
 }
 
