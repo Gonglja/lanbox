@@ -131,13 +131,12 @@ func drawBase(buf *image.RGBA, n int) {
 	}
 }
 
-// drawBadge 在右下角画「深色外环 + 浅色内环 + 状态色圆点」，任何任务栏底色下都可辨认。
+// drawBadge 在右下角画「浅色描边 + 状态色圆点」，小尺寸下保持干净清晰。
 func drawBadge(buf *image.RGBA, n int, status Status) {
-	r := float64(n) * 0.25
-	ring := math.Max(1, float64(n)*0.06)
-	cx := float64(n) - r - float64(n)*0.04
+	r := float64(n) * 0.22
+	ring := math.Max(1, float64(n)*0.05)
+	cx := float64(n) - r - ring - float64(n)*0.02
 	cy := cx
-	dark := color.RGBA{R: 0x1a, G: 0x1a, B: 0x1a, A: 0xff}
 	light := color.RGBA{R: 0xf7, G: 0xf7, B: 0xf7, A: 0xff}
 	dot := StatusColor(status)
 	for y := 0; y < n; y++ {
@@ -149,8 +148,6 @@ func drawBadge(buf *image.RGBA, n int, status Status) {
 				buf.SetRGBA(x, y, dot)
 			case d <= r+ring:
 				buf.SetRGBA(x, y, light)
-			case d <= r+2*ring:
-				buf.SetRGBA(x, y, dark)
 			}
 		}
 	}

@@ -36,9 +36,9 @@ type serverTray struct {
 	ready     chan struct{}
 	closeOnce sync.Once
 
-	mu         sync.Mutex
-	addrValues []string
-	addrItems  []*systray.MenuItem
+	mu          sync.Mutex
+	addrEntries []addrEntry
+	addrItems   []*systray.MenuItem
 
 	password string
 	hasPass  bool
@@ -215,16 +215,16 @@ func (t *serverTray) refreshStatus() {
 	if !running {
 		stateText = "已停止"
 	}
-	title := fmt.Sprintf("lanbox %s · %s", versionLabel(info.Version), stateText)
-	if !info.StartedAt.IsZero() && running {
-		title += " " + humanUptime(time.Since(info.StartedAt))
-	}
-	stats := fmt.Sprintf("内容 %d · 未取走 %d · 附件 %d",
-		info.Stats.Items, info.Stats.Todo, info.Stats.Files)
+	// 菜单文案尽量短：Windows 托盘菜单宽度由最长一项决定。
+	title := "lanbox · " + stateText
+	stats := fmt.Sprintf("%d 条 · %d 未取走", info.Stats.Items, info.Stats.Todo)
 
 	tip := fmt.Sprintf("lanbox %s · %s", versionLabel(info.Version), stateText)
+	if !info.StartedAt.IsZero() && running {
+		tip += " · 已运行 " + humanUptime(time.Since(info.StartedAt))
+	}
 	if info.Listen != "" {
-		tip += " · " + info.Listen
+		tip += "\n监听 " + info.Listen
 	}
 
 	// 图标只在状态变化时重设，避免 systray 反复写临时 ICO 文件。
@@ -244,14 +244,14 @@ func (t *serverTray) refreshStatus() {
 	t.statsItem.SetTitle(stats)
 	systray.SetTooltip(tip)
 
-	addrs := collectAddresses(info)
+	entries := collectAddresses(info)
 	t.mu.Lock()
-	t.addrValues = addrs
+	t.addrEntries = entries
 	items := t.addrItems
 	t.mu.Unlock()
 	for i, item := range items {
-		if i < len(addrs) {
-			item.SetTitle(addrs[i])
+		if i < len(entries) {
+			item.SetTitle(entries[i].label)
 			item.Show()
 		} else {
 			item.Hide()
@@ -293,8 +293,8 @@ func (t *serverTray) refreshUpdate() {
 func (t *serverTray) copyAddress(i int) {
 	t.mu.Lock()
 	v := ""
-	if i < len(t.addrValues) {
-		v = t.addrValues[i]
+	if i < len(t.addrEntries) {
+		v = t.addrEntries[i].value
 	}
 	t.mu.Unlock()
 	if v == "" {
@@ -381,19 +381,40 @@ func (t *serverTray) rollbackAction() {
 	}
 }
 
+// addrEntry 是地址菜单项：显示短标签，复制完整 URL。
+type addrEntry struct {
+	label string
+	value string
+}
+
 // collectAddresses 组装「复制访问地址」子菜单：HTTPS、明文 HTTP、mDNS。
-func collectAddresses(info app.Info) []string {
-	out := make([]string, 0, len(info.Addrs)+len(info.HTTPAddrs)+1)
-	out = append(out, info.Addrs...)
-	out = append(out, info.HTTPAddrs...)
+func collectAddresses(info app.Info) []addrEntry {
+	out := make([]addrEntry, 0, len(info.Addrs)+len(info.HTTPAddrs)+1)
+	for _, u := range info.Addrs {
+		out = append(out, addrEntry{label: displayAddr(u), value: u})
+	}
+	for _, u := range info.HTTPAddrs {
+		out = append(out, addrEntry{label: displayAddr(u) + "（明文）", value: u})
+	}
 	if info.MDNSEnabled && info.MDNSHostname != "" {
 		suffix := ""
 		if p := listenPortOf(info.Listen); p != 443 {
 			suffix = fmt.Sprintf(":%d", p)
 		}
-		out = append(out, "https://"+info.MDNSHostname+".local"+suffix)
+		out = append(out, addrEntry{
+			label: info.MDNSHostname + ".local",
+			value: "https://" + info.MDNSHostname + ".local" + suffix,
+		})
 	}
 	return out
+}
+
+// displayAddr 去掉协议前缀，菜单里只留 host:port。
+func displayAddr(rawURL string) string {
+	s := strings.TrimSuffix(rawURL, "/")
+	s = strings.TrimPrefix(s, "https://")
+	s = strings.TrimPrefix(s, "http://")
+	return s
 }
 
 func listenPortOf(listen string) int {
