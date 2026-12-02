@@ -2556,6 +2556,15 @@ body.admin-open #btn-account {
     flex-wrap: wrap;
     row-gap: var(--space-2);
   }
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  /* .search input 是 13px 且特异性更高，必须单独覆盖 */
+  .search input {
+    font-size: 16px;
+  }
 }
 
 @media (max-width: 480px) {
