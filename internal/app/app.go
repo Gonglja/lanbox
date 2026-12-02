@@ -247,6 +247,38 @@ func New(opts Options) (*App, error) {
 	return a, nil
 }
 
+// UpdateState 返回更新状态快照；ok 为 false 表示该宿主不支持在线更新。
+func (a *App) UpdateState() (updater.State, bool) {
+	if a.update == nil {
+		return updater.State{}, false
+	}
+	return a.update.State(), true
+}
+
+// CheckUpdate 立即检查更新。
+func (a *App) CheckUpdate(ctx context.Context) (updater.State, error) {
+	if a.update == nil {
+		return updater.State{}, updater.ErrNotSupported
+	}
+	return a.update.Check(ctx)
+}
+
+// ApplyUpdate 下载并替换到指定版本，成功后由更新管理器请求重启。
+func (a *App) ApplyUpdate(ctx context.Context, version string) (updater.State, error) {
+	if a.update == nil {
+		return updater.State{}, updater.ErrNotSupported
+	}
+	return a.update.Apply(ctx, version)
+}
+
+// RollbackUpdate 把上一版本换回来并请求重启。
+func (a *App) RollbackUpdate() (updater.State, error) {
+	if a.update == nil {
+		return updater.State{}, updater.ErrNotSupported
+	}
+	return a.update.Rollback()
+}
+
 // AdminPassword 返回本次启动时新创建 admin 的明文密码；已存在账号时为空。
 func (a *App) AdminPassword() string { return a.bootstrapPassword }
 
