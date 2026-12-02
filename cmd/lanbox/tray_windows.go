@@ -43,8 +43,6 @@ type serverTray struct {
 	password string
 	hasPass  bool
 
-	lastIcon trayicon.Status
-
 	statusItem *systray.MenuItem
 	statsItem  *systray.MenuItem
 	logItem    *systray.MenuItem
@@ -55,11 +53,10 @@ type serverTray struct {
 // startTray 启动托盘并返回退出信号与关闭函数（close 可重复调用）。
 func startTray(a *app.App, passwordFile string) (<-chan struct{}, func()) {
 	t := &serverTray{
-		app:      a,
-		quitCh:   make(chan struct{}, 1),
-		done:     make(chan struct{}),
-		lastIcon: trayicon.Status(-1),
-		ready:    make(chan struct{}),
+		app:    a,
+		quitCh: make(chan struct{}, 1),
+		done:   make(chan struct{}),
+		ready:  make(chan struct{}),
 	}
 	if passwordFile != "" {
 		t.password, t.hasPass = readInitialPassword(passwordFile)
@@ -86,7 +83,7 @@ func (t *serverTray) Close() {
 
 func (t *serverTray) onReady() {
 	close(t.ready)
-	systray.SetIcon(trayicon.ICO(trayicon.OK))
+	systray.SetIcon(trayicon.ICO())
 	systray.SetTooltip("lanbox")
 
 	t.statusItem = systray.AddMenuItem("lanbox", "服务状态")
@@ -225,19 +222,6 @@ func (t *serverTray) refreshStatus() {
 	}
 	if info.Listen != "" {
 		tip += "\n监听 " + info.Listen
-	}
-
-	// 图标只在状态变化时重设，避免 systray 反复写临时 ICO 文件。
-	status := trayicon.OK
-	if !running {
-		status = trayicon.Error
-	}
-	if st, ok := t.app.UpdateState(); ok && st.Updating {
-		status = trayicon.Busy
-	}
-	if status != t.lastIcon {
-		systray.SetIcon(trayicon.ICO(status))
-		t.lastIcon = status
 	}
 
 	t.statusItem.SetTitle(title)

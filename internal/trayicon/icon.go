@@ -10,45 +10,11 @@ import (
 	"math"
 )
 
-// Status 是图标上的状态角标。
-type Status int
-
-const (
-	// None 不画角标（包图标等场景）。
-	None Status = iota
-	// OK 绿：监听中。
-	OK
-	// Busy 黄：升级 / 重启 / 暂停。
-	Busy
-	// Error 红：未登录 / 断开 / 服务未运行。
-	Error
-)
-
-var (
-	colOK    = color.RGBA{R: 0x22, G: 0xc5, B: 0x5e, A: 0xff}
-	colBusy  = color.RGBA{R: 0xea, G: 0xb3, B: 0x08, A: 0xff}
-	colError = color.RGBA{R: 0xef, G: 0x44, B: 0x44, A: 0xff}
-)
-
-// StatusColor 返回角标颜色；None 返回零值（全透明）。
-func StatusColor(s Status) color.RGBA {
-	switch s {
-	case OK:
-		return colOK
-	case Busy:
-		return colBusy
-	case Error:
-		return colError
-	default:
-		return color.RGBA{}
-	}
-}
-
 // DefaultSizes 是托盘 ICO 默认包含的尺寸（100% / 125% / 150% / 200% DPI）。
 func DefaultSizes() []int { return []int{16, 20, 24, 32} }
 
-// Render 返回指定边长的图标；status 非 None 时在右下角叠加状态点。
-func Render(size int, status Status) image.Image {
+// Render 返回指定边长的品牌图标。
+func Render(size int) image.Image {
 	if size <= 0 {
 		size = 16
 	}
@@ -56,20 +22,17 @@ func Render(size int, status Status) image.Image {
 	n := size * ss
 	buf := image.NewRGBA(image.Rect(0, 0, n, n))
 	drawBase(buf, n)
-	if status != None {
-		drawBadge(buf, n, status)
-	}
 	return downsample(buf, size, ss)
 }
 
 // ICO 把若干个尺寸渲染并打包成一个 ICO；sizes 为空时用 DefaultSizes。
-func ICO(status Status, sizes ...int) []byte {
+func ICO(sizes ...int) []byte {
 	if len(sizes) == 0 {
 		sizes = DefaultSizes()
 	}
 	imgs := make([]*image.RGBA, len(sizes))
 	for i, s := range sizes {
-		imgs[i] = toRGBA(Render(s, status))
+		imgs[i] = toRGBA(Render(s))
 	}
 	dibs := make([][]byte, len(imgs))
 	for i, img := range imgs {
@@ -127,28 +90,6 @@ func drawBase(buf *image.RGBA, n int) {
 				}
 			}
 			buf.SetRGBA(x, y, c)
-		}
-	}
-}
-
-// drawBadge 在右下角画「浅色描边 + 状态色圆点」，小尺寸下保持干净清晰。
-func drawBadge(buf *image.RGBA, n int, status Status) {
-	r := float64(n) * 0.22
-	ring := math.Max(1, float64(n)*0.05)
-	cx := float64(n) - r - ring - float64(n)*0.02
-	cy := cx
-	light := color.RGBA{R: 0xf7, G: 0xf7, B: 0xf7, A: 0xff}
-	dot := StatusColor(status)
-	for y := 0; y < n; y++ {
-		for x := 0; x < n; x++ {
-			dx, dy := float64(x)+0.5-cx, float64(y)+0.5-cy
-			d := math.Hypot(dx, dy)
-			switch {
-			case d <= r:
-				buf.SetRGBA(x, y, dot)
-			case d <= r+ring:
-				buf.SetRGBA(x, y, light)
-			}
 		}
 	}
 }

@@ -606,7 +606,7 @@ func generateIcons(dir string) error {
 		{"ICON_256.PNG", "icon_256.png", 256},
 	}
 	for _, p := range pairs {
-		img := trayicon.Render(p.size, trayicon.None)
+		img := trayicon.Render(p.size)
 		if err := writePNG(filepath.Join(dir, p.pkgName), img); err != nil {
 			return err
 		}

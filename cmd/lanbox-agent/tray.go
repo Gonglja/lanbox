@@ -13,11 +13,7 @@ import (
 	"lanbox/internal/trayicon"
 )
 
-var (
-	iconGreen  = trayicon.ICO(trayicon.OK)
-	iconYellow = trayicon.ICO(trayicon.Busy)
-	iconRed    = trayicon.ICO(trayicon.Error)
-)
+var iconBrand = trayicon.ICO()
 
 // tray 是托盘图标与菜单。
 type tray struct {
@@ -31,6 +27,7 @@ type tray struct {
 	quitCh   chan struct{}
 
 	mu           sync.Mutex
+	statusItem   *systray.MenuItem
 	pauseItem    *systray.MenuItem
 	updateItem   *systray.MenuItem
 	rollbackItem *systray.MenuItem
@@ -53,8 +50,14 @@ func startTray(app *App) *tray {
 }
 
 func (t *tray) onReady() {
-	systray.SetIcon(iconRed)
+	systray.SetIcon(iconBrand)
 	systray.SetTooltip("lanbox：未登录")
+
+	t.mu.Lock()
+	t.statusItem = systray.AddMenuItem("lanbox · 未登录", "客户端状态")
+	t.mu.Unlock()
+	t.statusItem.Disable()
+	systray.AddSeparator()
 
 	open := systray.AddMenuItem("打开窗口", "显示主窗口")
 	t.mu.Lock()
@@ -118,38 +121,36 @@ func (t *tray) loop() {
 
 // update 刷新图标、提示与暂停菜单文案。
 func (t *tray) update(st UIState) {
-	icon := iconGreen
-	tip := "lanbox · 监听中"
+	state := "监听中"
 	switch {
 	case st.ReconnectStopped:
-		icon = iconRed
-		tip = "lanbox：连接已中断"
+		state = "连接已中断"
 	case st.Reconnecting:
-		icon = iconYellow
-		tip = "lanbox · 正在重连"
+		state = "正在重连"
 	case !st.LoggedIn:
-		icon = iconRed
-		tip = "lanbox：未登录"
+		state = "未登录"
 	case st.Paused:
-		icon = iconYellow
-		tip = "lanbox · 已暂停"
+		state = "已暂停"
 	case !st.Enabled:
-		icon = iconYellow
-		tip = "lanbox · 监听已关闭"
+		state = "监听已关闭"
 	case st.Active > 0:
-		tip = "lanbox · 正在上传"
+		state = "正在上传"
 	}
+	tip := "lanbox · " + state
 	if st.LastErr != "" {
 		tip += "\n" + st.LastErr
 	}
-	systray.SetIcon(icon)
 	systray.SetTooltip(tip)
 
 	t.mu.Lock()
+	statusItem := t.statusItem
 	item := t.pauseItem
 	updateItem := t.updateItem
 	rollbackItem := t.rollbackItem
 	t.mu.Unlock()
+	if statusItem != nil {
+		statusItem.SetTitle("lanbox · " + state)
+	}
 	if item != nil {
 		if st.Paused {
 			item.SetTitle("恢复自动上传")
