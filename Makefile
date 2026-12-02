@@ -39,6 +39,8 @@ ANDROID_GO  := ./mobile/jni
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 GOFLAGS  := -trimpath
 LDFLAGS  := -s -w -X main.version=$(VERSION)
+# Windows 服务端用 GUI 子系统（无控制台窗口）；CLI 必须保持控制台。
+WIN_GUI  := -H windowsgui
 
 # 交叉编译目标：os/arch[/GOARM]。Windows 单独成组，产物带 .exe 后缀。
 TARGETS  := linux/amd64 linux/arm64 linux/arm/7 linux/386
@@ -55,6 +57,12 @@ else
 EXE :=
 endif
 
+# 宿主就是 Windows 时，make build 的服务端同样用 GUI 子系统。
+HOST_GUI :=
+ifeq ($(HOST_OS),windows)
+HOST_GUI := $(WIN_GUI)
+endif
+
 PREFIX ?= /usr/local
 
 .PHONY: all build dist windows agent client fpk fpk-icons android android-keystore android-env checksums test vet fmt check run install clean help
@@ -63,7 +71,7 @@ all: dist
 
 ## build: 编译本机架构到 ./lanbox 与 ./lanbox-cli
 build:
-	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(APP)$(EXE) $(CMD)
+	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(HOST_GUI) $(LDFLAGS)" -o $(APP)$(EXE) $(CMD)
 	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(CLI)$(EXE) $(CLI_CMD)
 	@echo "built ./$(APP)$(EXE) and ./$(CLI)$(EXE) ($(HOST_OS)/$(HOST_ARCH), version $(VERSION))"
 
@@ -81,9 +89,11 @@ dist:
 		suffix=""; \
 		if [ -n "$$goarm" ]; then suffix="v$$goarm"; fi; \
 		name=$(APP)-$$os-$$arch$$suffix; \
+		gui=""; \
+		if [ "$$os" = "windows" ]; then gui="$(WIN_GUI)"; fi; \
 		echo "==> $$name  ($$os/$$arch GOARM=$${goarm:-n/a})"; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch GOARM=$$goarm \
-			go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(DIST)/$$name $(CMD); \
+			go build $(GOFLAGS) -ldflags "$$gui $(LDFLAGS)" -o $(DIST)/$$name $(CMD); \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch GOARM=$$goarm \
 			go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(DIST)/$(CLI)-$$os-$$arch$$suffix $(CLI_CMD); \
 	done
@@ -103,7 +113,7 @@ windows:
 		name=$(APP)-$$os-$$arch.exe; \
 		echo "==> $$name  ($$os/$$arch)"; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch \
-			go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(DIST)/$$name $(CMD); \
+			go build $(GOFLAGS) -ldflags "$(WIN_GUI) $(LDFLAGS)" -o $(DIST)/$$name $(CMD); \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch \
 			go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(DIST)/$(CLI)-$$os-$$arch.exe $(CLI_CMD); \
 		echo "==> $(AGENT)-$$os-$$arch.exe  ($$os/$$arch, GUI)"; \

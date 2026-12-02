@@ -69,6 +69,7 @@ jobs:
         run: |
           set -eu
           CGO_ENABLED=0 go build -trimpath -o lanbox.exe ./cmd/lanbox
+          CGO_ENABLED=0 go build -trimpath -ldflags "-H=windowsgui" -o lanbox-tray.exe ./cmd/lanbox
           CGO_ENABLED=0 go build -trimpath -o lanbox-cli.exe ./cmd/lanbox-cli
           CGO_ENABLED=0 go build -trimpath -tags desktop,production \
             -ldflags "-H=windowsgui" -o lanbox-agent.exe ./cmd/lanbox-agent
