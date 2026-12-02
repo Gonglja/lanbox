@@ -42,20 +42,30 @@ func initialPasswordPath() (string, error) {
 	return filepath.Join(dir, "initial-admin-password.txt"), nil
 }
 
-// reportPassword 写密码文件并弹消息框，返回文件路径。
+// reportPassword 写密码文件并提醒用户，返回文件路径（写文件失败时为空）。
+// 写文件失败也不能把密码吞掉，否则用户会彻底登录不了。
 func reportPassword(title, pw string) (string, error) {
 	path, err := initialPasswordPath()
 	if err != nil {
-		return "", err
+		path = ""
 	}
-	body := fmt.Sprintf("密码: %s\n用户名: admin\n说明: 登录成功后建议删除本文件；忘记可运行 lanbox.exe -reset-admin-password 重置。\n", pw)
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		return "", err
+	var writeErr error
+	if path != "" {
+		body := fmt.Sprintf("密码: %s\n用户名: admin\n说明: 登录成功后建议删除本文件；忘记可运行 lanbox.exe -reset-admin-password 重置。\n", pw)
+		writeErr = os.WriteFile(path, []byte(body), 0o600)
+	}
+	if writeErr == nil {
+		if hasConsole() {
+			printPasswordBox(title, pw)
+		} else {
+			messageBox(title, fmt.Sprintf("用户名: admin\n密  码: %s\n\n已保存到:\n%s", pw, path), mbOK|mbIconInfo|mbTopmost)
+		}
+		return path, nil
 	}
 	if hasConsole() {
-		printPasswordBox(title, pw)
+		printPasswordBox(title+"（密码文件写入失败: "+writeErr.Error()+"，请立即保存）", pw)
 	} else {
-		messageBox(title, fmt.Sprintf("用户名: admin\n密  码: %s\n\n已保存到:\n%s", pw, path), mbOK|mbIconInfo|mbTopmost)
+		messageBox(title, fmt.Sprintf("用户名: admin\n密  码: %s\n\n警告: 密码文件写入失败（%v），请立即保存。", pw, writeErr), mbOK|mbIconError|mbTopmost)
 	}
-	return path, nil
+	return "", nil
 }

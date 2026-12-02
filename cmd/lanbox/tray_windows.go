@@ -33,6 +33,7 @@ type serverTray struct {
 
 	quitCh    chan struct{}
 	done      chan struct{}
+	ready     chan struct{}
 	closeOnce sync.Once
 
 	mu         sync.Mutex
@@ -58,11 +59,21 @@ func startTray(a *app.App, passwordFile string) (<-chan struct{}, func()) {
 		quitCh:   make(chan struct{}, 1),
 		done:     make(chan struct{}),
 		lastIcon: trayicon.Status(-1),
+		ready:    make(chan struct{}),
 	}
 	if passwordFile != "" {
 		t.password, t.hasPass = readInitialPassword(passwordFile)
 	}
 	go systray.Run(t.onReady, func() {})
+	// 托盘初始化被拦截（安全软件 / 文件夹保护 / 无桌面会话）时，服务照常跑，
+	// 但必须告诉用户，否则双击后看起来什么都没发生。
+	go func() {
+		select {
+		case <-t.ready:
+		case <-time.After(5 * time.Second):
+			t.reportTrayFailure()
+		}
+	}()
 	return t.quitCh, t.Close
 }
 
@@ -74,6 +85,7 @@ func (t *serverTray) Close() {
 }
 
 func (t *serverTray) onReady() {
+	close(t.ready)
 	systray.SetIcon(trayicon.ICO(trayicon.OK))
 	systray.SetTooltip("lanbox")
 
@@ -295,6 +307,16 @@ func (t *serverTray) copyAddress(i int) {
 
 func (t *serverTray) openPage() {
 	_ = openBrowser(loopbackURL(t.app.Info()))
+}
+
+// reportTrayFailure 提醒用户托盘不可用，但不要停服务。
+func (t *serverTray) reportTrayFailure() {
+	msg := fmt.Sprintf("托盘图标初始化失败（可能被安全软件或文件夹保护拦截）。\n服务仍在运行，可手动在浏览器打开：\n%s", loopbackURL(t.app.Info()))
+	if hasConsole() {
+		fmt.Fprintln(os.Stderr, msg)
+		return
+	}
+	messageBox("lanbox 托盘不可用", msg, mbOK|mbIconError|mbTopmost)
 }
 
 func (t *serverTray) openDataDir() {
