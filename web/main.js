@@ -720,6 +720,12 @@ function bind() {
   $('btn-sidebar-open').addEventListener('click', openSidebar);
   $('btn-sidebar-close').addEventListener('click', closeSidebar);
   $('sidebar-scrim').addEventListener('click', closeSidebar);
+  // 移动端顶栏搜索：打开抽屉并聚焦搜索框。
+  // 抽屉过渡是 0.2s，等动画结束再聚焦，否则 iOS 会把焦点滚回旧位置。
+  $('btn-head-search').addEventListener('click', () => {
+    if (!$('app-view').classList.contains('sidebar-open')) openSidebar();
+    setTimeout(() => $('search').focus(), 220);
+  });
   $('btn-sidebar-collapse').addEventListener('click', () => setSidebarRail(!sidebarRail));
   $('btn-rail-search').addEventListener('click', () => {
     setSidebarRail(false);

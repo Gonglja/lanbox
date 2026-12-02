@@ -35,6 +35,12 @@
   --ease: cubic-bezier(0.2, 0.9, 0.3, 1);
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.04);
   --shadow-2: 0 9px 48px rgba(0, 0, 0, 0.08), 0 6px 24px rgba(0, 0, 0, 0.08);
+  /* 安全区：刘海 / 小白条 / 横屏圆角。必须定义在 :root，
+     放在媒体查询里的话桌面读到的会是空值。 */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
 }
 
 /* 侧栏收成图标栏时只改宽度变量，main 的左边距跟着变 */
@@ -643,8 +649,8 @@ input[type='checkbox'] {
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: max(var(--space-6), env(safe-area-inset-top)) var(--space-4)
-    max(var(--space-6), env(safe-area-inset-bottom));
+  padding: max(var(--space-6), var(--safe-t)) max(var(--space-4), var(--safe-r))
+    max(var(--space-6), var(--safe-b)) max(var(--space-4), var(--safe-l));
   background: var(--canvas);
   overflow: hidden;
 }
@@ -748,6 +754,25 @@ input[type='checkbox'] {
   font-variant-numeric: tabular-nums;
 }
 
+/* 移动端：nowrap 内容（附件名、大小、操作按钮、代码行）会把 grid 的隐式 auto 轨道
+   撑破，浏览器随即扩宽布局视口并整页缩放。显式给轨道 0 下限即可避免。 */
+.column,
+.memos,
+.files {
+  grid-template-columns: minmax(0, 1fr);
+}
+.column > *,
+.memos > *,
+.files > * {
+  min-width: 0;
+}
+
+/* 兜底：万一再有 nowrap 内容撑破页面，不要整页横滚。
+   用 clip 而不是 hidden —— hidden 会把 html 变成滚动容器，破坏 .main-head 的 sticky。 */
+html {
+  overflow-x: clip;
+}
+
 /* ---------- 应用骨架 ---------- */
 
 .app {
@@ -764,7 +789,8 @@ input[type='checkbox'] {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-3) max(var(--space-4), env(safe-area-inset-bottom));
+  padding: max(var(--space-4), var(--safe-t)) max(var(--space-3), var(--safe-r))
+    max(var(--space-4), var(--safe-b)) max(var(--space-3), var(--safe-l));
   border-right: 1px solid var(--line);
   background: var(--canvas);
   overflow-y: auto;
@@ -1694,7 +1720,8 @@ body.lb-open {
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  padding: var(--space-4);
+  padding: max(var(--space-4), var(--safe-t)) max(var(--space-4), var(--safe-r))
+    max(var(--space-4), var(--safe-b)) max(var(--space-4), var(--safe-l));
   background: rgba(8, 8, 8, 0.88);
   animation: fade var(--dur) var(--ease);
 }
@@ -1933,8 +1960,12 @@ body.admin-open #btn-account {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 64px;
-  padding: 0 max(var(--space-5), calc((100% - var(--admin-width)) / 2));
+  height: auto;
+  min-height: 64px;
+  padding-top: var(--safe-t);
+  padding-bottom: 0;
+  padding-inline-start: max(var(--space-5), calc((100% - var(--admin-width)) / 2), var(--safe-l));
+  padding-inline-end: max(var(--space-5), calc((100% - var(--admin-width)) / 2), var(--safe-r));
   border-bottom: 1px solid var(--line);
   background: var(--canvas);
 }
@@ -1960,8 +1991,10 @@ body.admin-open #btn-account {
   width: 100%;
   overflow-y: auto;
   margin: 0;
-  padding: var(--space-4) max(var(--space-5), calc((100% - var(--admin-width)) / 2))
-    max(var(--space-8), env(safe-area-inset-bottom));
+  padding-top: var(--space-4);
+  padding-bottom: max(var(--space-8), var(--safe-b));
+  padding-inline-start: max(var(--space-5), calc((100% - var(--admin-width)) / 2), var(--safe-l));
+  padding-inline-end: max(var(--space-5), calc((100% - var(--admin-width)) / 2), var(--safe-r));
 }
 .drawer-actions {
   display: flex;
@@ -2410,6 +2443,12 @@ body.admin-open #btn-account {
 }
 
 @media (max-width: 720px) {
+  /* 触控：iOS 44 / Android 48 的底线，桌面不受影响 */
+  :root {
+    --control-sm: 36px;
+    --control-md: 40px;
+    --icon-md: 20px;
+  }
   .app {
     display: block;
   }
@@ -2417,11 +2456,13 @@ body.admin-open #btn-account {
     margin-left: 0;
   }
   .main-head {
-    padding: 0 var(--space-3);
-    height: 52px;
+    height: auto;
+    min-height: 56px;
+    padding: var(--safe-t) var(--space-3) 0;
   }
   .main-body {
-    padding: var(--space-3) var(--space-3) max(var(--space-8), env(safe-area-inset-bottom));
+    padding: var(--space-3) max(var(--space-3), var(--safe-r))
+      max(var(--space-8), var(--safe-b)) max(var(--space-3), var(--safe-l));
   }
   .only-mobile {
     display: inline-flex;
@@ -2464,6 +2505,82 @@ body.admin-open #btn-account {
     background: transparent;
     box-shadow: none;
   }
+  .nav-row {
+    height: 44px;
+  }
+  .menu-row {
+    min-height: 44px;
+  }
+  .segmented > button {
+    height: 36px;
+  }
+  .segmented-block > button {
+    height: 40px;
+  }
+  /* 这三处写死了 26/32/34px，特异性比通用令牌高，必须单独覆盖 */
+  .drawer > .segmented > button {
+    height: 40px;
+  }
+  .menu-sub > button {
+    height: 40px;
+  }
+  .users .user-acts .btn {
+    height: 36px;
+  }
+  .files li {
+    padding: 8px 8px 8px 10px;
+  }
+  .files .fact .btn {
+    width: 36px;
+    height: 36px;
+  }
+  .memo-foot .btn {
+    height: 36px;
+  }
+  .lb-btn {
+    height: 40px;
+    padding: 0 14px;
+  }
+  .zip-btn {
+    height: 36px;
+  }
+  .field-toggle {
+    width: 36px;
+    height: 36px;
+  }
+  .field-control input {
+    padding-right: 48px;
+  }
+  .check {
+    min-height: 44px;
+  }
+  input[type='checkbox'],
+  .settings-input input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
+  }
+  .dialog-actions .btn {
+    min-height: 44px;
+  }
+  .composer-bar {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  /* .search input 是 13px 且特异性更高，必须单独覆盖 */
+  .search input {
+    font-size: 16px;
+  }
+  .memo-ip,
+  .files .fmeta,
+  .pill,
+  .account-role {
+    font-size: 12px;
+  }
 }
 
 @media (max-width: 480px) {
@@ -2502,9 +2619,9 @@ body.admin-open #btn-account {
   }
   .toasts {
     top: auto;
-    bottom: max(var(--space-3), env(safe-area-inset-bottom));
-    right: var(--space-3);
-    left: var(--space-3);
+    bottom: max(var(--space-3), var(--safe-b));
+    right: max(var(--space-3), var(--safe-r));
+    left: max(var(--space-3), var(--safe-l));
     width: auto;
   }
 }
